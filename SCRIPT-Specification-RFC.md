@@ -120,9 +120,17 @@ Unless required by applicable law or agreed to in writing, software distributed 
 
 # 2. ASCII Data Types
 
-There are 32 Automata Standard Code for Information Interchange (ASCII) Data Types composed of 23 Plain-Old-Data and 8 object types composed of contiguous memory. Types are stored as bytes where the 5 LSb are used to store the type and the upper 3 bits are used to store either bit width of the size of the object, 8, 16, 32, or 64-bit, or to store the dimensions of a stack or multi-dimensional array. Implementations shall types SVI, UVI, ADR, and STR, and may support more types.
+There are 32 Automata Standard Code for Information Interchange (ASCII) Data Types composed of 23 Plain-Old-Data and 8 object types composed of contiguous memory. Types are stored as bytes where the 5 LSb are used to store the type and the upper 3 bits are used to store either bit width of the size of the object, 8, 16, 32, or 64-bit, or to store the dimensions of a stack or multi-dimensional array. Implementations shall support types SVI, UVI, ADR, and STR and may support more types.
 
-## 2.1 List of Types 
+## 2.1 Type Byte 
+
+All ASCII Types can be represented as a single byte where the lower 5 bits are used to store the type, and the upper three bits are used to store if the type is an array.
+
+|   b7-b6   |     b5   |   b4-b0   |
+|:---------:|:--------:|:---------:|
+| bit_width | is_stack | type 0-31 |
+
+### 2.1.a Types 0-31
 
 | ID | Type |  Alt Name  | Width  | Description          |
 |:--:|:----:|:----------:|:------:|:---------------------|
@@ -159,13 +167,14 @@ There are 32 Automata Standard Code for Information Interchange (ASCII) Data Typ
 | 30 | DIC  | Dictionary |    N   | One-to-one map of Key-{Type-Value} tuples.|
 | 31 | MAP  |    Map     |    N   | One-to-one map of Id-{Type-Value} tuples.|
 
-### 2.1.a List of Types Key 
-| Width | Description | 
-|:-----:|:------------| 
-|  -X   | Signed integer type.| 
-|   ?   | Type of unknown size.| 
-|   N   | Has pre-specified buffer of size N bytes.| 
-| <=N   | Has pre-specified buffer of size N bytes but can use less than that.| 
+### 2.1.b List of Types Key
+
+| Width | Description |
+|:-----:|:------------|
+|  -X   | Signed integer type.|
+|   ?   | Type of unknown size.|
+|   N   | Has pre-specified buffer of size N bytes.|
+| <=N   | Has pre-specified buffer of size N bytes but can use less than that.|
 
 ## 2.2 Integers
 Script supports both traditional 8, 16, 32, and 64-bit, and n-byte signed 2's complement integers and unsigned uncomplemented integers. For n-byte integers, implementations may implement n-byte integer math and may require n to be 8, 16, or 32 bytes.
@@ -184,7 +193,8 @@ SI1 256       ; Too big for size
 SI2 0xFFFFF   ; Too big for size
 ```
 
-## 2.2.a Varints 
+## 2.2.a Varints
+
 Variants are MSb variant are compressed using MSB-encoded signed and unsigned 1-to-9-byte variable-length integers. Varints use the MSb of each byte to determine if another byte is to be loaded. This allows values less than 128 to be sent using only one byte, 14-bit values in two bytes, 21-bit values in three bytes and so on.  
 
 Both Signed and Unsigned Varints must use the most significant bit asserted is used to marks if another byte is loaded. All Script implementations shall represent signed varints as uncomplemented integers with the sign bit in the LSb.
