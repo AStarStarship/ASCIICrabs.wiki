@@ -248,10 +248,12 @@ Script supports UTF-8, UTF-16, and UTF-32 strings (STR), and UTF-8 Addresses (AD
 
 ```
 TKN key                 //< No quotes needed for a TKN.
-ADR 123                 //< An ADR is a TKN.
+ADR 123                 //< A ADR is a TKN.
 STR  "\"Hello world!\"" //< String that reads "Hello world!" with double quotes.
                         //< There is no need to use a 1 to make STR1.
-STR2 "\"Hello world!\"" //< This is a UTF-16 string.
+STR2 "\"Hello world!\"" //< This is a string that is up to 64KB long.
+STR4 "\"Hello world!\"" //< This is a string that is up to 4GB long.
+STR8 "\"Hello world!\"" //< This is a string that is up to 2^64-1 bytes long.
 ```
 
 ## 2.6 Timestamps
@@ -357,7 +359,7 @@ Script uses a modified MatLab/Octave-style syntax that allows for Script Stack O
                 |     |                 header onto stack.
                 |     |  +------------- Operation 'x'<UI2>:<NIL> pushes a 
                 |     |  |              dimension on the Stack.
-                |     |  | +----------- X Elments
+                |     |  | +----------- X Elements
                 |     |  | | +--------- By Y elements
                 |     |  | | | +------- By Z elements
                 |     |  | | | | +----- Element (0,0,0)
