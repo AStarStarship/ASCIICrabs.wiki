@@ -442,20 +442,22 @@ There are 5 classes of types of B-Sequence parameters: types with a fixed POD si
                          on coworkers foreheads. :-) */
 ```
 
-## 2.8 ASCII Sets
+## 2.8 ASCII Maps
 
-ASCII Sets may have one or more levels of hierarchy except for Stack and Array types that shall only have one level of hierarchy. ASCII Sets are not created in text like Plain-Old-Data types and are created using CRABS.  Sets shall begin with a word that may be 8, 16, 32, or 64-bits in length. For all systems with DDR RAM, 8 and 16-bit words have the fastest read/lookup but may have slower insert than 32-bit and 64-bit dictionaries.
+ASCII Maps are Associative Arrays of ASCII Data Types that may have one or more levels of hierarchy. ASCII Maps come in 4 flavors: List, Map, Multimap, and Dictionary. All of the ASCII Map types use the same TMap data structure.
+
+ASCII Maps are not created in text like Plain-Old-Data types and are created using CRABS.  Sets shall begin with a word that may be 8, 16, 32, or 64-bits in length. For all systems with DDR RAM, 8 and 16-bit words have the fastest read/lookup but may have slower insert than 32-bit and 64-bit dictionaries.
 
 ### 2.8.a Set C++ Data Structure
 
 ```
-template<typename TIndex, typename TKey, typename TData, typename THash>
-struct Set {
-    TData  size;           //< Total size of the Set in bytes.
-    TKey   table_size,     //< Size of the (optional) key strings in bytes.
-           collision_size; //< Size of the (optional) collision table in bytes.
-    TIndex num_items,      //< Number of items.
-           max_items;      //< Max number of items fittable in the Set size.
+template<typename UI, typename SI, typename I>
+struct TMap {
+    UI size;       //< ASCII Object size.
+    SI table_size, //< Size of the key strings in bytes.
+       pile_size;  //< Size of the collisions pile in bytes, or 0 if unused.
+    I  item_count, //< Number of items.
+       count_max;  //< Max number of items that can fit in the header.
 };
 ```
 ### 2.10.a Hash Function
@@ -545,8 +547,7 @@ Parent {
 
 ### Dictionaries
 
-Dictionaries my be 16-bit, 32-bit, or 64-bit and have hashed tables of unique keys. Hash tables have slow insert but fast lookup.
-
+Dictionaries are key-type-value sets with a hash table of unique keys. Hash sizes my be 16-bit with up to 120 members, 32-bit with up to 2^24 items, or 64-bit with up to 256 * 10^6 items. Dictionaries have slower insert times than ASCII Books but faster lookup.
 
 #### Dictionary Memory Layout
 
@@ -608,12 +609,13 @@ Dictionaries my be 16-bit, 32-bit, or 64-bit and have hashed tables of unique ke
     +==========================+ ----------- ^ 0xN
 ```
 
-#### Book Memory Overhead 
-| #Bits | Max # Members | Max Header Size | Max Data Size | Overhead Per Set | 
-|:-----:|:-------------:|:---------------:|:-------------:|:----------------:| 
-|   16  |      1024     |     2^16        |       2^16    |   8 + 3 per index + buffer.| 
-|   32  |     2^16 - 1  |     2^32        |       2^32    |   16 + 4 per index + buffer.| 
-|   64  |     2^25 – 1  |     2^32        |       2^64    |   24 + 16 per index + buffer.| 
+#### Book Memory Overhead
+
+| #Bytes | Index | Offset | Hash  | Total | Overhead Per index |
+|:------:|:-----:|:------:|:-----:|:-----:|:-------------------|
+|    2   |   1   |    2   |   2   |   8   |  8 + 3  per index + buffer.|
+|    4   |   2   |    4   |   4   |   16  | 16 + 4  per index + buffer.|
+|    8   |   4   |    8   |   8   |   32  | 24 + 16 per index + buffer.|
 
 * All sizes listed in bytes.
 
