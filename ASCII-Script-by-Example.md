@@ -1,6 +1,6 @@
 # ASCII Script by Example
 
-I stole this from https://juliabyexample.helpmanual.io/ because ASCII Script is FREAKING EPIC!!! I think this is an EXCELLENT and samuelcolvin did a phenomenal job with this tutorial. I'm just stealing the format but the language is different.
+I stole this from https://juliabyexample.helpmanual.io/ because Julia is FREAKING EPIC and I'm in the process of swapping it out with ASCII Script. Pay no attention to the man behind the curtain. I think this is an EXCELLENT and samuelcolvin did a phenomenal job with this tutorial. Someone give him a start on Github.
 
 This page contains the set of official examples of the Automata Standard Code (ASCII) for Information Interchange of Searle's Chinese Room, Interprocess, and Telemetry Protocol (ASCII Scirpt),  high-performance dynamic software-defined networking protocol and socket-oriented programming language for general purpose computing.
 
