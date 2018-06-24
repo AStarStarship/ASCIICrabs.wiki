@@ -1,9 +1,10 @@
 # Script Wiki
-This wiki contains all documentation you should need to get started with Script. Each folder in the repo has a readme.md file that should explain what you need to know about that folder and all the other information you should need are in the following documents:
+
+This wiki no longer contains the Script RFC because it conflicts with Issue Driven Development (IDD). Please see main repo.
 
 ## Documents
 
-* [SCRIPT Specification RFC](https://github.com/kabuki-starship/script/wiki/SCRIPT-Specification-RFC)
+* [SCRIPT Specification RFC](https://github.com/kabuki-starship/script/blog/master/SCRIPT-Specification-RFC)
 
 ## Author
 * [Cale McCollough](https://calemccollough.github.io) <[cale.mccollough@gmail.com](mailto:cale.mccollough@gmail.com)>
