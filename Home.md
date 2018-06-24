@@ -4,7 +4,7 @@ This wiki no longer contains the Script RFC because it conflicts with Issue Driv
 
 ## Documents
 
-* [SCRIPT Specification RFC](https://github.com/kabuki-starship/script/blog/master/SCRIPT-Specification-RFC)
+* [SCRIPT Specification RFC](https://github.com/kabuki-starship/script/blob/master/script_specification_rfc.md)
 
 ## Author
 * [Cale McCollough](https://calemccollough.github.io) <[cale.mccollough@gmail.com](mailto:cale.mccollough@gmail.com)>
