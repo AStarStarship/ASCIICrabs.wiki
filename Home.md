@@ -4,7 +4,7 @@ Below are the Computer Science innovations that power SCRIPT Script (Script2). I
 
 ## Documents
 
-* [Fastest Method to Print Integers and Floating-point Numbers](https://github.com/kabuki-starship/script2/wiki/Engineering-a-Faster-Integer-to-String-Algorithm)
+* [Fastest Method to Print Integers and Floating-point Numbers](https://github.com/kabuki-starship/script2/wiki/Fastest-Method-to-Print-Integers-and-Floating-point-Numbers)
 * [Benchmarking Software in C++](https://github.com/kabuki-starship/script2/wiki/Benchmarking-Software-in-C-Plus-Plus)
 * [Fastest Method to Align Pointers](https://github.com/kabuki-starship/script2/wiki/Fastest-Method-to-Align-Pointers)
 
