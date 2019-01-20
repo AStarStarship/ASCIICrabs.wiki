@@ -735,29 +735,33 @@ Char* TPrint3(Char* buffer, Char* end, Char a, Char b, Char c) {
   *buffer++ = c;
 }
 
-/* A decimal number in floating-point format. */
-template <typename Float = DBL, typename UI = UI8>
+/* A decimal number in floating-point format.
+To use this class the sizeof (Float) must equal the sizeof (UI) and sizeof (SI).
+*/
+template <typename Float = FPW, typename SI = SI4, typename UI = UIW>
 class TBinary {
  public:
-  static int Foo() { return 1; }
-
   enum {
-    kSize = sizeof(Float),
+    kSizeMax = 8,
+    kSize = sizeof(Float) >= kSizeMax ? 0 : sizeof(Float),
     kSizeBits = kSize * 8,
-    kMSbIndex = kSizeBits - 1,
+    kMSb = kSizeBits - 1,
     kStringLengthMax = 24,
     kExponentSizeBits =
         (sizeof(Float) == 2)
             ? 5
             : (sizeof(Float) == 4) ? 8 : (sizeof(Float) == 8) ? 11 : 15,
     kCoefficientSize = kSizeBits - kExponentSizeBits - 1,
-    kMantissaSize = kSizeBits - kExponentSizeBits - 2,
-    kExponentMaskUnshifted = (~((UI)0)) >> (kSizeBits - kExponentSizeBits),
+    kMantissaSize = kSizeBits - kExponentSizeBits - 1,
+    kExponentMaskUnshifted =
+        (sizeof(kSize) == 2)
+            ? 0xf
+            : (sizeof(kSize) == 4) ? 0x7f : (sizeof(kSize) == 8) ? 0x3FF : 0,
     kExponentBias = kExponentMaskUnshifted + kCoefficientSize,
     kExponentMin = -kExponentBias,
   };
 
-  // Constructs an uninitialized floating-point number.
+  // Constructs an uninitialized floating-point number_.
   TBinary() {}
 
   inline static UI Coefficient(UI decimal) {
@@ -765,13 +769,11 @@ class TBinary {
   }
 
   // Converts a Float to a TBinary
-  TBinary(Float binary) {
-    UI ui = *reinterpret_cast<UI*>(&binary);
-    UI4 biased_e = (UI4)(ui << 1);  //< Get rid of sign bit.
-    // Get rid of the integral portion.
-    biased_e = biased_e >> (kSizeBits - kExponentSizeBits);
-    // Get rid of the sign and exponent.
-    UI8 coefficient = Coefficient(binary);
+  TBinary(Float value) {
+    UI ui = *reinterpret_cast<UI*>(&value);
+
+    UI biased_e = TMiddleBits<UI, kMSb - 1, kMantissaSize - 1>(ui);
+    UI coefficient = Coefficient(ui);
     if (biased_e != 0) {
       f = coefficient + (((UI)1) << kExponentSizeBits);
       e = biased_e - kExponentBias;
@@ -781,7 +783,7 @@ class TBinary {
     }
   }
 
-  TBinary(UI f, SI4 e) : f(f), e(e) {}
+  TBinary(UI f, SI e) : f(f), e(e) {}
 
   TBinary(const TBinary a, const TBinary b) {}
 
@@ -789,39 +791,39 @@ class TBinary {
     return (decimal << (kExponentSizeBits + 1)) >> (kExponentSizeBits + 1);
   }
 
-  template <typename Char = char>
-  static Char* Print(Char* buffer, Char* end, Float value) {
+  template <typename Char = CH1>
+  static Char* Print(Char* socket, Char* stop, Float value) {
     // Not handling NaN and inf
     if (IsNaN(value)) {
-      if (end - buffer < 4) return nullptr;
-      buffer[0] = 'N';
-      buffer[1] = 'a';
-      buffer[2] = 'N';
-      buffer[3] = 0;
-      return buffer + 4;
+      if (stop - socket < 4) return nullptr;
+      socket[0] = 'N';
+      socket[1] = 'a';
+      socket[2] = 'N';
+      socket[3] = 0;
+      return socket + 4;
     }
     if (IsInfinite(value)) {
-      if (end - buffer < 4) return nullptr;
+      if (stop - socket < 4) return nullptr;
       UI f = *reinterpret_cast<UI*>(&value);
-      buffer[0] = (f >> (sizeof(UI) * 8 - 1)) ? '-' : '+';
-      buffer[1] = 'i';
-      buffer[2] = 'n';
-      buffer[3] = 'f';
-      buffer[4] = 0;
-      return buffer + 5;
+      socket[0] = (f >> (sizeof(UI) * 8 - 1)) ? '-' : '+';
+      socket[1] = 'i';
+      socket[2] = 'n';
+      socket[3] = 'f';
+      socket[4] = 0;
+      return socket + 5;
     }
 
     if (value == 0) {
-      return TPrint3<Char>(buffer, end, (Char)'0', (Char)'.', (Char)'0');
+      return TPrint3<Char>(socket, stop, (Char)'0', (Char)'.', (Char)'0');
     }
     if (value < 0) {
-      *buffer++ = '-';
+      *socket++ = '-';
       value = -value;
     }
-    SI4 k;
-    Char* cursor = TPrint<Char>(buffer, end, value, k);
+    SI k;
+    Char* cursor = Print<Char>(socket, stop, value, k);
     if (!cursor) return cursor;
-    return Standardize<Char>(buffer, end, cursor - buffer, k);
+    return Standardize<Char>(socket, stop, cursor - socket, k);
   }
 
   template <typename UI = UIW>
@@ -831,40 +833,92 @@ class TBinary {
   }
 
   template <typename SI, typename UI>
-  static inline SI TNaNSigned() {
+  static inline SI NaNSigned() {
     UI nan = 1;
     return (SI)(nan << (sizeof(UI) * 8 - 1));
   }
 
-  static TBinary IEEE754Pow10(SI4 e, SI4& k) {
-    // SI4 k = static_cast<SI4>(ceil((-61 - e) *
+  static TBinary IEEE754Pow10(SI e, SI& k) {
+    // SI k = static_cast<SI>(ceil((-61 - e) *
     // 0.30102999566398114))
 
     // + 374; dk must be positive to perform ceiling function on positive
     // values.
-    Float dk = (-61 - e) * 0.30102999566398114 + 347;
-    k = static_cast<SI4>(dk);
+    Float scalar = sizeof(Float) == 8 ? 0.30102999566398114 : 0.301029995f,
+          dk = (-61 - e) * scalar + 347;
+    k = static_cast<SI>(dk);
     if (k != dk) ++k;
 
-    UI4 index = static_cast<UI4>((k >> 3) + 1);
+    SI index = (k >> 3) + 1;
 
-    k = -(-348 + static_cast<SI4>(index << 3));
+    k = -(-((SI)348) + (index << 3));
     // decimal exponent no need lookup table.
 
     ASSERT(index < 87);
 
-    // Save exponents pointer and offset to avoid creating base pointer again.
-    return TBinary(BinaryLUTF()[index], BinaryLUTE()[index]);
+    const UI* f_lut = Pow10IntegralLUT();
+    const SI2* e_lut = reinterpret_cast<const SI2*>(BinaryPow10Exponents());
+    return TBinary(f_lut[index], e_lut[index]);
+  }
+
+  TBinary Minus(const TBinary<Float, SI, UI>& value) const {
+    DASSERT(e == value.e);
+    DASSERT(f >= value.f);
+    return TBinary(f - value.f, e);
+  }
+
+  static void PrintDebugInfo() {
+    PRINTF(
+        "\nkSize:%i kSizeBits:%i kMSbIndex:%i kStringLengthMax:%i"
+        "\nkExponentSizeBits:%i kCoefficientSize:%i kMantissaSize:%i"
+        "\nkExponentMaskUnshifted:%i kExponentBias:%i ExponentMin ():%i\n\n",
+        kSize, kSizeBits, kMSb, kStringLengthMax, kExponentSizeBits,
+        kCoefficientSize, kMantissaSize, (int)kExponentMaskUnshifted,
+        (int)kExponentBias, (int)kExponentMin);
   }
 
  private:
   UI f;
-  SI4 e;
+  SI e;
 
   static inline void Multiply(TBinary& result, TBinary& a, TBinary& b) {}
 
+  static constexpr SIW LUTCount() {
+    // @todo Figure out the LUT sizes for Half and Single precision FP numbers.
+    return (sizeof(Float) == 4) ? 83 : (sizeof(Float) == 8) ? 83 : 0;
+  }
+
+  static const UI* Pow10IntegralLUT() {
+    const void* ptr =
+        (sizeof(UI) == 4)
+            ? Binary32Pow10IntegralPortions()
+            : (sizeof(UI) == 8) ? Binary64Pow10IntegralPortions() : nullptr;
+    return reinterpret_cast<const UI*>(ptr);
+  }
+
+  static void AlignLUT(CH1* begin, size_t size) {
+    ASSERT(size);
+    SIW lut_count = LUTCount();
+    if (size != ((100 + lut_count) * 2 + lut_count * 8)) return;
+    UI2* ui2_ptr = reinterpret_cast<UI2*>(begin);
+
+    for (CH1 tens = '0'; tens <= '9'; ++tens)
+      for (SI4 ones = '0'; ones <= '9'; ++ones)
+#if ENDIAN == LITTLE
+        *ui2_ptr++ = (tens << 8) | ones;
+#else
+        *ui2_ptr++ = (ones << 8) | tens;
+#endif
+    const UI2* e_lut = BinaryPow10Exponents();
+    for (SI4 i = 0; i < 87; ++i) *ui2_ptr = e_lut[i];
+
+    UI8* ui8_ptr = reinterpret_cast<UI8*>(ui2_ptr);
+    const UI* f_lut = Pow10IntegralLUT();
+    for (SI4 i = 0; i < 87; ++i) *ui8_ptr = f_lut[i];
+  }
+
   template <typename Char>
-  static Char* Print(Char* buffer, Char* end, Float value, SI4& k) {
+  static Char* Print(Char* socket, Char* stop, Float value, SI& k) {
     TBinary v(value);
     TBinary lower_estimate, upper_estimate;
     v.NormalizedBoundaries(lower_estimate, upper_estimate);
@@ -875,15 +929,15 @@ class TBinary {
     TBinary w_plus(upper_estimate, c_mk), w_minus(lower_estimate, c_mk);
     w_minus.f++;
     w_plus.f--;
-    return DigitGen<Char>(buffer, end, W, w_plus, w_plus.f - w_minus.f, k);
+    return DigitGen<Char>(socket, stop, W, w_plus, w_plus.f - w_minus.f, k);
   }
 
   TBinary NormalizeBoundary() const {
-    // int msba = MSbAsserted(0);
+    // SI msba = MSbAsserted(0);
 #if defined(_MSC_VER) && defined(_M_AMD64)
     unsigned long index;  //< This is Microsoft's fault.
     _BitScanReverse64(&index, f);
-    return TBinary(f << (kMSbIndex - index), e - (kMSbIndex - index));
+    return TBinary(f << (kMSb - index), e - (kMSb - index));
 #else
     TBinary res = *this;
     UI kDpHiddenBit = ((UI)1) << kMantissaSize;  // 0x0010000000000000;
@@ -897,15 +951,16 @@ class TBinary {
 #endif
   }
 
-  // static const UI8  kDpExponentMask = 0x7FF0000000000000,
+  // static const UI  kDpExponentMask = 0x7FF0000000000000,
   //   kDpSignificandMask = 0x000FFFFFFFFFFFFF,
 
   // Normalizes the boundaries.
   void NormalizedBoundaries(TBinary& m_minus, TBinary& m_plus) const {
-    UI l_f,   //< Local copy of f.
-        l_e;  //< Local copy of e.
-    TBinary pl = TBinary((l_f << 1) + 1, ((SI4)l_e) - 1).NormalizeBoundary();
-    const UI8 kHiddenBit = ((UI8)1) << kMantissaSize;  //< 0x0010000000000000
+    UI l_f = f,   //< Local copy of f.
+        l_e = e;  //< Local copy of e.
+    TBinary pl = TBinary((l_f << 1) + 1, ((SI)l_e) - 1).NormalizeBoundary();
+    int kShiftCount = (kMantissaSize >= 8) ? 0 : kMantissaSize;
+    const UI kHiddenBit = ((UI)1) << kShiftCount;
     TBinary mi = (f == kHiddenBit) ? TBinary((l_f << 2) - 1, e - 2)
                                    : TBinary((l_f << 1) - 1, e - 1);
     mi.f <<= mi.e - pl.e;
@@ -915,169 +970,262 @@ class TBinary {
   }
 
   // Rounds the Grisu estimation closer to the inside of the squeeze.
-  template <typename Char>
-  static void Round(Char& lsd, UI delta, UI rest, UI ten_kappa, UI wp_w) {
+  static UI4 Round(UI4 lsd, UI delta, UI rest, UI ten_kappa, UI wp_w) {
     while (rest < wp_w && (delta - rest) >= ten_kappa &&
            (rest + ten_kappa < wp_w ||  /// closer
             (wp_w - rest) > (rest + ten_kappa - wp_w))) {
       --lsd;
       rest += ten_kappa;
     }
+    return lsd;
   }
 
-  // Prints the integer portion of the floating-point number.
-  //@return Nil upon failure or a pointer to the nil-term Char upon success.
-  template <typename Char>
-  static Char* DigitGen(Char* cursor, Char* end, const TBinary& w,
-                        const TBinary& m_plus, UI8 delta, SI4& k) {
-    TBinary one(((UI8)1) << -m_plus.e, m_plus.e), wp_w = m_plus - w;
-    UI4 d, pow_10, p_1 = static_cast<UI4>(m_plus.f >> -one.e);
-    UI8 p_2 = m_plus.f & (one.f - 1);
-    int kappa;
-    if (p_1 < (pow_10 = 10)) {
+  static inline UI4 Pow10(UI4 p_1, SI4& kappa) {
+    UI4 pow_10 = 10;
+    if (p_1 < pow_10) {
       kappa = 1;
+      return pow_10;
     } else if (p_1 < (pow_10 = 100)) {
       kappa = 2;
-    } else {
-      if ((p_1 >> 10) == 0) {
-        kappa = 3;
-        pow_10 = 1000;
-      } else if (!(p_1 >> 13)) {
-        kappa = 4;
-        pow_10 = 10000;
-      } else if (!(p_1 >> 17)) {
-        kappa = 5;
-        pow_10 = 100000;
-      } else if (!(p_1 >> 20)) {
-        kappa = 6;
-        pow_10 = 1000000;
-      } else if (!(p_1 >> 24)) {
-        kappa = 7;
-        pow_10 = 10000000;
-      } else if (!(p_1 >> 27)) {
-        kappa = 8;
-        pow_10 = 100000000;
-      } else if (!(p_1 >> 30)) {
-        kappa = 9;
-        pow_10 = 1000000000;
-      } else {
-        kappa = 10;
-        pow_10 = 10000000000;
-      }
-      if (p_1 >= pow_10) {
-        ++kappa;
-        pow_10 *= 10;
-      }
+      return pow_10;
+    } else if ((p_1 >> 10) == 0) {
+      pow_10 = 1000;
+      if (p_1 >= pow_10) goto Kappa4;
+      kappa = 3;
+      return pow_10;
+    } else if (!(p_1 >> 13)) {
+    Kappa4:
+      pow_10 = 10000;
+      if (p_1 >= pow_10) goto Kappa5;
+      kappa = 4;
+      return pow_10;
+    } else if (!(p_1 >> 17)) {
+    Kappa5:
+      pow_10 = 100000;
+      if (p_1 >= pow_10) goto Kappa6;
+      kappa = 5;
+      return pow_10;
+    } else if (!(p_1 >> 20)) {
+    Kappa6:
+      pow_10 = 1000000;
+      if (p_1 >= pow_10) goto Kappa7;
+      kappa = 6;
+      return pow_10;
+    } else if (!(p_1 >> 24)) {
+    Kappa7:
+      pow_10 = 10000000;
+      if (p_1 >= pow_10) goto Kappa8;
+      kappa = 7;
+      return pow_10;
+    } else if (!(p_1 >> 27)) {
+    Kappa8:
+      pow_10 = 100000000;
+      if (p_1 >= pow_10) goto Kappa9;
+      kappa = 8;
+      pow_10 = pow_10;
+    } else {  // if (!(p_1 >> 30)) {
+    Kappa9:
+      pow_10 = 1000000000;
+      kappa = 9;
+      return pow_10;
     }
+    return 0;
+  }
+
+  static inline UI4 Pow10(UI4 p_1, SI8& kappa) {
+    UI4 pow_10 = 10;
+    if (p_1 < pow_10) {
+      kappa = 1;
+      return pow_10;
+    } else if (p_1 < (pow_10 = 100)) {
+      kappa = 2;
+      return pow_10;
+    } else if ((p_1 >> 10) == 0) {
+      pow_10 = 1000;
+      if (p_1 >= pow_10) goto Kappa4;
+      kappa = 3;
+      return pow_10;
+    } else if (!(p_1 >> 13)) {
+    Kappa4:
+      pow_10 = 10000;
+      if (p_1 >= pow_10) goto Kappa5;
+      kappa = 4;
+      return pow_10;
+    } else if (!(p_1 >> 17)) {
+    Kappa5:
+      pow_10 = 100000;
+      if (p_1 >= pow_10) goto Kappa6;
+      kappa = 5;
+      return pow_10;
+    } else if (!(p_1 >> 20)) {
+    Kappa6:
+      pow_10 = 1000000;
+      if (p_1 >= pow_10) goto Kappa7;
+      kappa = 6;
+      return pow_10;
+    } else if (!(p_1 >> 24)) {
+    Kappa7:
+      pow_10 = 10000000;
+      if (p_1 >= pow_10) goto Kappa8;
+      kappa = 7;
+      return pow_10;
+    } else {  // if (!(p_1 >> 27)) {
+    Kappa8:
+      pow_10 = 100000000;
+      kappa = 8;
+      pow_10 = pow_10;
+    }
+    return 0;
+  }
+
+  /* Prints the integer portion of the floating-point number_.
+  @return Nil upon failure or a pointer to the nil-term Char upon success. */
+  template <typename Char>
+  static Char* DigitGen(Char* cursor, Char* stop, const TBinary& w,
+                        const TBinary& m_plus, UI delta, SI& k) {
+    TBinary one(((UI)1) << (-m_plus.e), m_plus.e), wp_w = m_plus.Minus(w);
+    UI4 d, pow_10, p_1 = static_cast<UI4>(m_plus.f >> -one.e);
+    UI p_2 = m_plus.f & (one.f - 1);
+    SI kappa;
+    pow_10 = Pow10(p_1, kappa);
+    const UI* f_lut = Pow10IntegralLUT();
     while (kappa > 0) {
       UI4 d;
       d = p_1 / pow_10;
       p_1 -= d * pow_10;
 
-      if (cursor >= end) return nullptr;
+      if (cursor >= stop) return nullptr;
 
       if (d) cursor = TPrintDecimal<Char>(cursor, d);
 
       --kappa;
-      UI tmp = (static_cast<UI8>(p_1) << -one.e) + p_2;
+      UI tmp = (static_cast<UI>(p_1) << -one.e) + p_2;
 
       if (tmp <= delta) {
         k += kappa;
-        Round(delta, tmp, IEEE754Pow10(kappa) << -one.e, wp_w.f);
-        return;
+        UI pow_10_f = f_lut[kappa];
+        d = Round(d, delta, tmp, pow_10_f << -one.e, wp_w.f);
+        return cursor;
       }
     }
 
     for (;;) {  // kappa = 0
       p_2 *= 10;
       delta *= 10;
-      char d = static_cast<char>(p_2 >> -one.e);
-      if (cursor >= end) return nullptr;
+      d = static_cast<UI4>(p_2 >> -one.e);
+      if (cursor >= stop) return nullptr;
       if (d) *cursor++ = '0' + d;
       p_2 &= one.f - 1;
       --kappa;
       if (p_2 < delta) {
         k += kappa;
-        Round(delta, p_2, one.f, wp_w.f * IEEE754Pow10(-kappa));
-        return;
+        UI pow_10_f = f_lut[-kappa];
+        d = Round(d, delta, p_2, one.f, wp_w.f * pow_10_f);
+        return cursor;
       }
     }
 
-    // Load integer pow_10 from the i-cache.
-    switch (kappa) {
+    switch (kappa) {  // Load integer pow_10 from the i-cache.
       case 1:
         d = p_1;
         p_1 = 0;
-        break;
+        return cursor;
       case 2:
         pow_10 = 10;
-        break;
+        return cursor;
       case 3:
         pow_10 = 100;
-        break;
+        return cursor;
       case 4:
         pow_10 = 1000;
-        break;
+        return cursor;
       case 5:
         pow_10 = 10000;
-        break;
+        return cursor;
       case 6:
         pow_10 = 100000;
-        break;
+        return cursor;
       case 7:
         pow_10 = 1000000;
-        break;
+        return cursor;
       case 8:
         pow_10 = 10000000;
-        break;
+        return cursor;
       case 9:
         pow_10 = 100000000;
-        break;
+        return cursor;
       case 10:
         pow_10 = 1000000000;
-        break;
+        return cursor;
     }
+    return cursor;
   }
 
-  template <typename Char = char>
-  static Char* Standardize(Char* buffer, Char* end, SIW length, SI4 k) {
+  /* Converts the Grisu2 output to a standardized/easier-to-read format. */
+  template <typename Char = CH1>
+  static Char* Standardize(Char* socket, Char* stop, SIW length, SI k) {
     const SIW kk = length + k;  // 10^(kk-1) <= v < 10^kk
     Char* nil_term_char;
     if (length <= kk && kk <= 21) {  // 1234e7 -> 12340000000
-      for (SIW i = length; i < kk; i++) buffer[i] = '0';
-      buffer[kk] = '.';
-      buffer[kk + 1] = '0';
-      nil_term_char = &buffer[kk + 2];
+      for (SIW i = length; i < kk; i++) socket[i] = '0';
+      socket[kk] = '.';
+      socket[kk + 1] = '0';
+      nil_term_char = &socket[kk + 2];
       *nil_term_char = '\0';
       return nil_term_char;
     } else if (0 < kk && kk <= 21) {  // 1234e-2 -> 12.34
-      SocketShiftUp(&buffer[kk + 1], LastByte(&buffer[kk]), length - kk);
-      buffer[kk] = '.';
-      nil_term_char = &buffer[length + 1];
+      SocketShiftUp(&socket[kk + 1], LastByte(&socket[kk]), length - kk);
+      socket[kk] = '.';
+      nil_term_char = &socket[length + 1];
       *nil_term_char = '\0';
       return nil_term_char;
     } else if (-6 < kk && kk <= 0) {  // 1234e-6 -> 0.001234
       const SIW offset = 2 - kk;
-      SocketShiftUp(&buffer[offset], LastByte(&buffer[0]), length);
-      buffer[0] = '0';
-      buffer[1] = '.';
-      for (SIW i = 2; i < offset; i++) buffer[i] = '0';
-      nil_term_char = &buffer[length + offset];
+      SocketShiftUp(&socket[offset], LastByte(&socket[0]), length);
+      socket[0] = '0';
+      socket[1] = '.';
+      for (SIW i = 2; i < offset; i++) socket[i] = '0';
+      nil_term_char = &socket[length + offset];
       *nil_term_char = 0;
       return nil_term_char;
     } else if (length == 1) {
       // 1e30
-      buffer[1] = 'e';
-      return TPrintSigned<SIW, Char>(buffer + 2, end, kk - 1);
+      socket[1] = 'e';
+      return TPrintSigned<SIW, UIW, Char>(socket + 2, stop, kk - 1);
     }
     // else 1234e30 -> 1.234e33
-    SocketShiftUp(&buffer[2], LastByte(&buffer[1]), length - 1);
+    SocketShiftUp(&socket[2], LastByte(&socket[1]), length - 1);
 
-    *(++buffer)++ = '.';
-    *buffer++ = 'e';
-    return TPrintSigned<SIW, Char>(buffer + length + 2, end, kk - 1);
+    *(++socket)++ = '.';
+    *socket++ = 'e';
+    return TPrintSigned<SIW, UIW, Char>(socket + length + 2, stop, kk - 1);
   }
-};
+};  // namespace _
+
+using Binary32 = TBinary<FLT, SI4, UI4>;
+using Binary64 = TBinary<DBL, SI4, UI8>;
+
+template <typename Char = CH1>
+Char* TPrint(Char* begin, Char* stop, FLT value) {
+  return TBinary<FLT, SI4, UI4>::template Print<Char>(begin, stop, value);
+}
+
+template <typename Char = CH1>
+Char* TPrintFloat(Char* begin, SIW size, FLT value) {
+  return TPrint<Char>(begin, begin + size - 1, value);
+}
+
+template <typename Char = CH1>
+Char* TPrint(Char* begin, Char* stop, DBL value) {
+  return TBinary<DBL, SI8, UI8>::template Print<Char>(begin, stop, value);
+}
+
+template <typename Char = CH1>
+Char* TPrint(Char* begin, SIW size, DBL value) {
+  return TPrint<Char>(begin, begin + size - 1, value);
+}
+
+}  // namespace _
 ```
 
 ---
