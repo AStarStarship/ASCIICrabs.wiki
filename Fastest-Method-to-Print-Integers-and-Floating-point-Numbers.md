@@ -1,6 +1,8 @@
 # Fastest Method to Print Integers and Floating-point Numbers
 
-***Notice of Change:*** *This algorithm just got renamed to the Puff Algorithm, a new faster and more portable early beta version algorithm has been released and the benchmarks listed are of the older slower larger soon to be depreciated Script ItoS, but they will more than likely be the same. 2018/10/21*
+***Notice of Change 2018/10/21:***: *This algorithm just got renamed to the Puff Algorithm, a new faster and more portable early beta version algorithm has been released and the benchmarks listed are of the older slower larger soon to be depreciated Script ItoS, but the only performance difference is at lengths 8 and above so the difference probably won't be noticeable due to the division instructions predominating the if statements times.
+
+ ***Update 2019/07/15***: A bug was discovered in the algorithm with string lengths of 8 which just got corrected. A more robust test benchmark was written using a set number of random variables per string length in the [Script2](https://github.com/kabuki-starship/script2/) ItoS seam. We've got a fancy new console benchmark tool coming very soon.*
 
 ## 1 Overview
 
@@ -12,26 +14,27 @@ This algorithm is an open-source research-paper-driven innovation, meaning that 
 
 ### 1.1 Content Table
 
-1.  [Overview](##1-overview)
-    1. **Content Table**
-    2. [Author](##11-author)
-    3. [License](##12-license)
-    4. [State of the Art](##13-state-of-the-art)
-2.  [Innovations](##2-innovations)
-    1. [Optimized Lookup Tables](##21-optimized-lookup-tables)
-    2. [Fast Size Search and MSD Conversion](##22-msd-conversion)
-    3. [Optimized Modulo](##23-manual-modulo-in-groups-of-8)
-3.  [Puff Algorithm](##3-puff-algorihm)
-    1. [Benchmarks](##31-benchmarks)
-4.  [Conclusion](##4-conclusion)
-    1. [Implications](##41-implications)
+1. [Overview](##1-overview)
+   1. **Content Table**
+   2. [Author](##11-author)
+   3. [License](##12-license)
+   4. [State of the Art](##13-state-of-the-art)
+2. [Innovations](##2-innovations)
+   1. [Optimized Lookup Tables](##21-optimized-lookup-tables)
+   2. [Fast Size Search and MSD Conversion](##22-msd-conversion)
+   3. [Optimized Modulo](##23-manual-modulo-in-groups-of-8)
+3. [Puff Algorithm](##3-puff-algorihm)
+   1. [Benchmarks](##31-benchmarks)
+4. [Conclusion](##4-conclusion)
+   1. [Implications](##41-implications)
 
 ### 1.2 Author
+
 * [Cale McCollough](https://calemccollough.github.io) <[cale.mccollough@gmail.com](mailto:cale.mccollough@gmail.com)>
 
 ### 1.3 License
 
-Copyright 2018 (C) [Cale McCollough](mailto:calemccollough@gmail.com) and contributors. All rights reserved (R).
+Copyright 2018-2019 (C) [Cale McCollough](mailto:calemccollough@gmail.com) and contributors. All rights reserved (R).
 
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License [here](http://www.apache.org/licenses/LICENSE-2.0).
 
@@ -94,8 +97,8 @@ while(value>=100) {
    c -= 2;
 }
 while(value > 0) {
-	*cursor-- = '0' + (value % 10);
-	value /= 10;
+  *cursor-- = '0' + (value % 10);
+  value /= 10;
 }
 ```
 
@@ -183,24 +186,27 @@ To optimize the search for the size we must calculate the min and max values of 
 
 ### 2.2.a ItoS Bit Ranges
 
-| ##bits |    min   |   max    |    mid   | ##bits |    min   |    max   |    mid   |
-|:-----:|:--------:|:--------:|:--------:|:-----:|:--------:|:--------:|:--------:|
-|    1  | 0.00E+00 | 1.00E+00 | 0.00E+00 |  **17**   | **6.55E+04** | **1.31E+05** |  |
-|    2  | 2.00E+00 | 3.00E+00 | 2.00E+00 |  18   | 1.31E+05 | 2.62E+05 | 1.97E+05 |
-|    3  | 4.00E+00 | 7.00E+00 | 5.00E+00 |  19   | 2.62E+05 | 5.24E+05 | 3.93E+05 |
-|    **4**  | **8.00E+00** | **1.50E+01** |  |  **20**   | **5.24E+05** | **1.05E+06** |  |
-|    5  | 1.60E+01 | 3.10E+01 | 2.30E+01 |  21   | 1.05E+06 | 2.10E+06 | 1.57E+06 |
-|    6  | 3.20E+01 | 6.30E+01 | 4.70E+01 |  22   | 2.10E+06 | 4.19E+06 | 3.15E+06 |
-|    **7**  | **6.40E+01** | **1.27E+02** |  |  23   | 4.19E+06 | 8.39E+06 | 6.29E+06 |
-|    8  | 1.28E+02 | 2.55E+02 | 1.91E+02 |  **24**   | **8.39E+06** | **1.68E+07** |  |
-|    9  | 2.56E+02 | 5.11E+02 | 3.83E+02 |  25   | 1.68E+07 | 3.36E+07 | 2.52E+07 |
-|   **10**  | **5.12E+02** | **1.02E+03** |  |  26   | 3.36E+07 | 6.71E+07 | 5.03E+07 |
-|   11  | 1.02E+03 | 2.05E+03 | 1.54E+03 |  **27**   | **6.71E+07** | **1.34E+08** |  |
-|   12  | 2.05E+03 | 4.10E+03 | 3.07E+03 |  28   | 1.34E+08 | 2.68E+08 | 2.01E+08 |
-|   13  | 4.10E+03 | 8.19E+03 | 6.14E+03 |  29   | 2.68E+08 | 5.37E+08 | 4.03E+08 |
-|   **14**  | **8.19E+03** | **1.64E+04** |  |  **30**   | **5.37E+08** | **1.07E+09** |  |
-|   15  | 1.64E+04 | 3.28E+04 | 2.46E+04 |  31   | 1.07E+09 | 2.15E+09 | 1.61E+09 |
-|   16  | 3.28E+04 | 6.55E+04 | 4.92E+04 |  32   | 2.15E+09 | 4.29E+09 | 3.22E+09 |
+The maximum value for each power of 2 was calculated using the formula `2^N-1`. The table lists values up to 64-bits but only 32-bits are used for the Puff Algorithm.
+
+| #bits  |     max      | #bits  |     max      | #bits  |     max      | #bits  |     max      |
+|:------:|:------------:|:------:|:------------:|:------:|:------------:|:------:|:------------:|
+|    1   |   1.00E+00   | **17** | **1.31E+05** |   33   |   8.59E+09   |   49   |   5.63E+14   |
+|    2   |   3.00E+00   |   18   |   2.62E+05   | **34** | **1.72E+10** | **50** | **1.13E+15** |
+|    3   |   7.00E+00   |   19   |   5.24E+05   |   35   |   3.44E+10   |   51   |   2.25E+15   |
+| **4**  | **1.50E+01** | **20** | **1.05E+06** |   36   |   6.87E+10   |   52   |   4.50E+15   |
+|    5   |   1.60E+01   |   21   |   2.10E+06   | **37** | **1.37E+11** |   53   |   9.01E+15   |
+|    6   |   6.30E+01   |   22   |   4.19E+06   |   38   |   2.75E+11   | **54** | **1.80E+16** |
+| **7**  | **1.27E+02** |   23   |   8.39E+06   |   39   |   5.50E+11   |   55   |   3.60E+16   |
+|    8   |   2.55E+02   | **24** | **1.68E+07** | **40** | **1.10E+12** |   56   |   7.21E+16   |
+|    9   |   5.11E+02   |   25   |   3.36E+07   |   41   |   2.20E+12   | **57** | **1.44E+17** |
+| **10** | **1.02E+03** |   26   |   6.71E+07   |   42   |   4.40E+12   |   58   |   2.88E+17   |
+|   11   |   2.05E+03   | **27** | **1.34E+08** |   43   |   8.80E+12   |   59   |   5.76E+17   |
+|   12   |   4.10E+03   |   28   |   2.68E+08   | **44** | **1.76E+13** | **60** | **1.15E+18** |
+|   13   |   8.19E+03   |   29   |   5.37E+08   |   45   |   3.52E+13   |   61   |   2.31E+18   |
+| **14** | **1.64E+04** | **30** | **1.07E+09** |   46   |   7.04E+13   |   62   |   4.61E+18   |
+|   15   | 3.28E+04     |   31   |   2.15E+09   | **47** | **1.41E+14** |   63   |   9.22E+18   |
+|   16   | 6.55E+04     |   32   |   4.29E+09   |   48   |   2.81E+14   | **64** | **1.84E+19** |
+
 
 One very important observation is that most of the string lengths are clustered into groups of 3 or 4. Another observation is that on the edge cases where the length changes by one decimal, the MSD of that value will always be a 1. We can use this property to more quickly convert the MSD when you are searching for the converted number string length.
 
@@ -292,6 +298,7 @@ inline Char* PrintTwoDigits (Char* cursor, uintptr_t value) {
   return cursor;  
 }
 ```
+
 ---
 
 ## 3 Puff Algorithm
@@ -459,21 +466,21 @@ inline uint32_t ValueUI4(uint32_t value) { return value; }
 /* Utility function for casting templated 32-bit UI. */
 inline uint32_t ValueUI4(uint64_t value) { return (uint32_t)value; }
 
-/* Prints the give value to the given buffer as a Unicode string.
-@return Nil upon buffer overflow and a pointer to the nil-term Char upon
+/* Prints the give value to the given socket as a Unicode string.
+@return Nil upon socket overflow and a pointer to the nil-term Char upon
 success.
-@param  cursor The beginning of the buffer.
-@param  end    The end address of the buffer. */
-template <typename UI = uint64_t, typename Char = char>
-Char* PrintUnsigned(Char* cursor, Char* end, UI value) {
+@param  cursor The beginning of the socket.
+@param  stop    The stop address of the socket. */
+template <typename UI = UIW, typename Char = CHR>
+Char* TPrintUnsigned(Char* cursor, Char* stop, UI value) {
   BEGIN_ITOS_ALGORITHM;
 
-  if (!cursor || cursor >= end) return nullptr;
+  if (!cursor || cursor >= stop) return nullptr;
 
   Char* nil_ptr;
-  uint16_t pow_10_ui2;
-  uint32_t pow_10_ui4, delta = 0;
-  const uint16_t* lut = PuffDigitsLut();
+  UI2 pow_10_ui2, delta = 0;
+  UI4 pow_10_ui4;
+  const UI2* lut = BinaryLUTDecimals();
 
   // The best way to understand how the numbers are getting converted is that
   // numbers get broken up into up to 8 pairs of 100, in each pair of 10000
@@ -482,28 +489,28 @@ Char* PrintUnsigned(Char* cursor, Char* end, UI value) {
   // always be the LSD and digits4and3 and digits8and7 will always be the MSD.
 
   if (value < 10) {
-    PRINT("\n    Range:[0, 9] length:1 ");
+    D_COUT("\n    Range:[0, 9] length:1 ");
   Print1:
     nil_ptr = cursor + delta + 1;
-    if (nil_ptr >= end) return nullptr;
-    PrintDecimal<Char>(cursor, (Char)value);
-    return PrintNil<Char>(cursor + delta + 1);
+    if (nil_ptr >= stop) return nullptr;
+    TPrintDecimal<Char>(cursor, (Char)value);
+    return TPrintNil<Char>(cursor + delta + 1);
   } else if (value < 100) {
   Print2:
-    PRINT("\n    Range:[10, 99] length:2 ");
+    D_COUT("\n    Range:[10, 99] length:2 ");
     nil_ptr = cursor + delta + 2;
-    if (cursor + delta + 2 >= end) return nullptr;
+    if (cursor + delta + 2 >= stop) return nullptr;
     PrintCharPair(cursor, lut[value]);
-    return PrintNil<Char>(cursor + delta + 2);
+    return TPrintNil<Char>(cursor + delta + 2);
   } else {
     if ((value >> 10) == 0) {
       pow_10_ui2 = 1000;
       if (value >= pow_10_ui2) {
-      Print4A:
-        PRINT("\n    Range:[1000, 1023] length:4");
+      Print4B:
+        D_COUT("\n    Range:[1000, 1023] length:4");
         nil_ptr = cursor + delta + 4;
-        if (nil_ptr >= end) return nullptr;
-        uint16_t digits2and1 = (uint16_t)(value - pow_10_ui2);
+        if (nil_ptr >= stop) return nullptr;
+        UI2 digits2and1 = (UI2)(value - pow_10_ui2);
 #if CPU_ENDIAN == LITTLE_ENDIAN
         cursor[0] = '1';
         cursor[1] = '0';
@@ -512,85 +519,84 @@ Char* PrintUnsigned(Char* cursor, Char* end, UI value) {
         cursor[1] = '1';
 #endif
         PrintCharPair(cursor + 2, lut[digits2and1]);
-        return PrintNil<Char>(nil_ptr);
+        return TPrintNil<Char>(nil_ptr);
       }
     Print3:
-      PRINT("\n    Range:[100, 999] length:3");
+      D_COUT("\n    Range:[100, 999] length:3");
       nil_ptr = cursor + delta + 3;
-      if (nil_ptr >= end) return nullptr;
-      uint16_t digits2and1 = (uint16_t)value, pow_10_ui2 = 100;
+      if (nil_ptr >= stop) return nullptr;
+      UI2 digits2and1 = (UI2)value, pow_10_ui2 = 100;
       Char digit = (Char)(digits2and1 / pow_10_ui2);
-      digits2and1 -= digit * pow_10_ui2;
-      PrintDecimal<Char>(cursor, digit);
+      digits2and1 -= ((UI2)digit) * pow_10_ui2;
+      TPrintDecimal<Char>(cursor, digit);
       PrintCharPair(cursor + 1, lut[digits2and1]);
-      return PrintNil<Char>(nil_ptr);
+      return TPrintNil<Char>(nil_ptr);
     } else if ((value >> 14) == 0) {
       pow_10_ui2 = 10000;
       if (value >= pow_10_ui2) {
-      Print5A:
-        PRINT("\n    Range:[10000, 16383] length:5");
+      Print5B:
+        D_COUT("\n    Range:[10000, 16383] length:5");
         nil_ptr = cursor + delta + 5;
-        if (nil_ptr >= end) return nullptr;
-        cursor = PrintChar<Char>(cursor, '1');
+        if (nil_ptr >= stop) return nullptr;
+        cursor = TWriteChar<Char>(cursor, '1');
         value -= pow_10_ui2;
       } else {
       Print4:
-        PRINT("\n    Range:[1024, 9999] length:4");
+        D_COUT("\n    Range:[1024, 9999] length:4");
         nil_ptr = cursor + delta + 4;
-        if (nil_ptr >= end) return nullptr;
-        PrintNil<Char>(nil_ptr);
+        if (nil_ptr >= stop) return nullptr;
+        TPrintNil<Char>(nil_ptr);
       }
       pow_10_ui2 = 100;
-      uint16_t digits2and1 = (uint16_t)value,
-               digits4and3 = digits2and1 / pow_10_ui2;
+      UI2 digits2and1 = (UI2)value, digits4and3 = digits2and1 / pow_10_ui2;
       digits2and1 -= digits4and3 * pow_10_ui2;
       PrintCharPair(cursor, lut[digits4and3]);
       PrintCharPair(cursor + 2, lut[digits2and1]);
-      return PrintNil<Char>(nil_ptr);
+      return TPrintNil<Char>(nil_ptr);
     } else if ((value >> 17) == 0) {
       if (value >= 100000) {
-      Print6A:
-        PRINT("\n    Range:[65536, 131071] length:6");
+      Print6B:
+        D_COUT("\n    Range:[65536, 131071] length:6");
         goto Print6;
       }
     Print5:
-      PRINT("\n    Range:[10000, 65535] length:5");
+      D_COUT("\n    Range:[10000, 65535] length:5");
       nil_ptr = cursor + delta + 5;
-      if (nil_ptr >= end) return nullptr;
-      uint32_t value_ui4 = ValueUI4(value);
+      if (nil_ptr >= stop) return nullptr;
+      UI4 value_ui4 = ToUI4(value);
       pow_10_ui2 = 10000;
-      Char digit6 = (uint8_t)(value_ui4 / pow_10_ui2);
+      Char digit6 = (UI1)(value_ui4 / pow_10_ui2);
       value_ui4 -= pow_10_ui2 * digit6;
-      cursor = PrintChar<Char>(cursor, '0' + digit6);
+      cursor = TWriteChar<Char>(cursor, '0' + digit6);
       pow_10_ui2 = 100;
-      uint16_t digits4and3 = ((uint16_t)value_ui4) / pow_10_ui2,
-               digits2and1 = (uint16_t)(value_ui4 - digits4and3 * pow_10_ui2);
+      UI2 digits4and3 = ((UI2)value_ui4) / pow_10_ui2,
+          digits2and1 = (UI2)(value_ui4 - digits4and3 * pow_10_ui2);
       PrintCharPair(cursor, lut[digits4and3]);
       PrintCharPair(cursor + 2, lut[digits2and1]);
-      return PrintNil<Char>(nil_ptr);
+      return TPrintNil<Char>(nil_ptr);
     } else if ((value >> 20) == 0) {
       pow_10_ui4 = 1000000;
       if (value >= pow_10_ui4) {
-      Print7A:
-        PRINT("\n    Range:[100000, 1048575] length:7");
+      Print7B:
+        D_COUT("\n    Range:[100000, 1048575] length:7");
         nil_ptr = cursor + delta + 7;
-        if (nil_ptr >= end) return nullptr;
-        cursor = PrintChar(cursor, '1');
+        if (nil_ptr >= stop) return nullptr;
+        cursor = TWriteChar<Char>(cursor, '1');
         value -= pow_10_ui4;
       } else {
       Print6:
-        PRINT("\n    Range:[131072, 999999] length:6");
+        D_COUT("\n    Range:[131072, 999999] length:6");
         nil_ptr = cursor + delta + 6;
-        if (nil_ptr >= end) return nullptr;
-        PrintNil<Char>(nil_ptr);
+        if (nil_ptr >= stop) return nullptr;
+        TPrintNil<Char>(nil_ptr);
       }
-      uint32_t value_ui4 = (uint32_t)value;
+      UI4 value_ui4 = (UI4)value;
       pow_10_ui2 = 10000;
-      uint16_t digits6and5 = (uint16_t)(value_ui4 / pow_10_ui2),
-               digits2and1 = value_ui4 - pow_10_ui2 * digits6and5;
+      UI2 digits6and5 = (UI2)(value_ui4 / pow_10_ui2),
+          digits2and1 = value_ui4 - pow_10_ui2 * digits6and5;
       pow_10_ui2 = 100;
-      uint16_t digits8and7 = digits6and5 / pow_10_ui2,
-               digits4and3 = digits2and1 / pow_10_ui2;
+      UI2 digits8and7 = digits6and5 / pow_10_ui2,
+          digits4and3 = digits2and1 / pow_10_ui2;
       digits6and5 -= pow_10_ui2 * digits8and7;
       digits2and1 -= pow_10_ui2 * digits4and3;
       PrintCharPair(cursor, lut[digits6and5]);
@@ -600,101 +606,105 @@ Char* PrintUnsigned(Char* cursor, Char* end, UI value) {
     } else if ((value >> 24) == 0) {
       pow_10_ui4 = 10000000;  //< 10^7
       if (value >= pow_10_ui4) {
-        PRINT("\n    Range:[10000000, 16777216] length:8");
-        return Print8Decimals<Char>(cursor, ValueUI4(value), lut);
+        D_COUT("\n    Range:[10000000, 16777216] length:8");
+        return TPrint8Decimals<Char>(cursor, ToUI4(value), lut);
       }
     Print7:
-      PRINT("\n    Range:[1048576, 9999999] length:7");
-    Print7B:
+      D_COUT("\n    Range:[1048576, 9999999] length:7");
       nil_ptr = cursor + delta + 7;
-      if (nil_ptr >= end) return nullptr;
-      uint16_t pow_10_ui2 = 10000;
-      uint32_t value_ui4 = ValueUI4(value);
-      uint16_t digits6and5 = value_ui4 / pow_10_ui2,
-               digits2and1 = value_ui4 - pow_10_ui2 * digits6and5;
+      if (nil_ptr >= stop) return nullptr;
+      UI2 pow_10_ui2 = 10000;
+      UI4 value_ui4 = ToUI4(value);
+      UI2 digits6and5 = value_ui4 / pow_10_ui2,
+          digits2and1 = value_ui4 - pow_10_ui2 * digits6and5;
       pow_10_ui2 = 100;
-      uint16_t digit7 = digits6and5 / pow_10_ui2,
-               digits4and3 = digits2and1 / pow_10_ui2;
+      UI2 digit7 = digits6and5 / pow_10_ui2,
+          digits4and3 = digits2and1 / pow_10_ui2;
       digits6and5 -= pow_10_ui2 * digit7;
       digits2and1 -= pow_10_ui2 * digits4and3;
-      PrintDecimal(cursor, (Char)(digit7));
+      TPrintDecimal(cursor, (Char)(digit7));
       PrintCharPair(cursor + 1, lut[digits6and5]);
       PrintCharPair(cursor + 3, lut[digits4and3]);
       PrintCharPair(cursor + 5, lut[digits2and1]);
-      return PrintNil<Char>(nil_ptr);
+      return TPrintNil<Char>(nil_ptr);
     } else {
-      uint32_t comparator = 100000000;  // 10^8
-      UI msd = (value >= (~(uint32_t)0)) ? value / comparator
-                                         : ValueUI4(value) / comparator;
-      uint32_t lsd = (uint32_t)(value - comparator * msd), middle_sd;
+      UI4 comparator = 100000000;  // 10^8
+      UI msd =
+          (value >= (~(UI4)0)) ? value / comparator : ToUI4(value) / comparator;
+      UI4 lsd = (UI4)(value - comparator * msd), middle_sd;
       if (msd >= comparator) {
         delta = 16;
         value = msd / comparator;
-        middle_sd = ValueUI4(msd - value * comparator);
-        PRINT(value);
-        PRINT('_');
-        PRINT(middle_sd);
-        PRINT('_');
-        PRINT(lsd);
+        middle_sd = ToUI4(msd - value * comparator);
+        D_COUT_6("\n    Printing ", value, '_', middle_sd, '_', lsd);
       } else {
         value = msd;
         middle_sd = 0;
         delta = 8;
-        PRINT(value);
-        PRINT('_');
-        PRINT(lsd);
+        D_COUT_4("\n    Printing ", value, '_', lsd);
       }
-      if (value < 10) {
-        Print8or16Decimals<Char>(cursor + 1, lsd, lut, middle_sd, delta);
+      if (value == 0) {
+        D_COUT("\n    Length:8");
+        TPrint8or16Decimals<Char>(cursor, lsd, lut, middle_sd, delta);
+        return TPrintNil<Char>(cursor + 8);
+      } else if (value < 10) {
+        D_COUT("\n    Length:9");
+        TPrint8or16Decimals<Char>(cursor + 1, lsd, lut, middle_sd, delta);
         goto Print1;
       } else if (value < 100) {
-        Print8or16Decimals<Char>(cursor + 2, lsd, lut, middle_sd, delta);
+        D_COUT("\n    Length:10");
+        TPrint8or16Decimals<Char>(cursor + 2, lsd, lut, middle_sd, delta);
         goto Print2;
-      }
-      if ((value >> 10) == 0) {
+      } else if ((value >> 10) == 0) {
         pow_10_ui2 = 1000;
         if (value >= pow_10_ui2) {
-          Print8or16Decimals<Char>(cursor + 4, lsd, lut, middle_sd, delta);
-          goto Print4A;
+          D_COUT("\n    Length:12B");
+          TPrint8or16Decimals<Char>(cursor + 4, lsd, lut, middle_sd, delta);
+          goto Print4B;
         }
-        Print8or16Decimals<Char>(cursor + 3, lsd, lut, middle_sd, delta);
+        D_COUT("\n    Length:11");
+        TPrint8or16Decimals<Char>(cursor + 3, lsd, lut, middle_sd, delta);
         goto Print3;
-      } else if ((value >> 13) == 0) {
+      } else if ((value >> 14) == 0) {
         pow_10_ui2 = 10000;
         if (value >= pow_10_ui2) {
-          Print8or16Decimals<Char>(cursor + 5, lsd, lut, middle_sd, delta);
-          goto Print5A;
+          D_COUT("\n    Length:13B");
+          TPrint8or16Decimals<Char>(cursor + 5, lsd, lut, middle_sd, delta);
+          goto Print5B;
         }
-        Print8or16Decimals<Char>(cursor + 4, lsd, lut, middle_sd, delta);
+        D_COUT("\n    Length:12");
+        TPrint8or16Decimals<Char>(cursor + 4, lsd, lut, middle_sd, delta);
         goto Print4;
       } else if ((value >> 17) == 0) {
         pow_10_ui4 = 100000;
         if (value >= pow_10_ui4) {
-          Print8or16Decimals<Char>(cursor + 6, lsd, lut, middle_sd, delta);
-          goto Print6A;
+          D_COUT("\n    Length:14B");
+          TPrint8or16Decimals<Char>(cursor + 6, lsd, lut, middle_sd, delta);
+          goto Print6B;
         }
-        Print8or16Decimals<Char>(cursor + 5, lsd, lut, middle_sd, delta);
+        D_COUT("\n    Length:13");
+        TPrint8or16Decimals<Char>(cursor + 5, lsd, lut, middle_sd, delta);
         goto Print5;
       } else if ((value >> 20) == 0) {
         pow_10_ui4 = 1000000;
         if (value >= pow_10_ui4) {
-          Print8or16Decimals<Char>(cursor + 7, lsd, lut, middle_sd, delta);
-          goto Print7A;
+          D_COUT("\n    Length:15B");
+          TPrint8or16Decimals<Char>(cursor + 7, lsd, lut, middle_sd, delta);
+          goto Print7B;
         }
-        Print8or16Decimals<Char>(cursor + 6, lsd, lut, middle_sd, delta);
+        D_COUT("\n    Length:14");
+        TPrint8or16Decimals<Char>(cursor + 6, lsd, lut, middle_sd, delta);
         goto Print6;
       } else {
         comparator = 10000000;
         if (value >= comparator) {
-          PRINTF("\n    Printing 16 decimals:");
-          PRINT(value);
-          PRINT('_');
-          PRINT(lsd);
-          Print8Decimals<Char>(cursor, ValueUI4(value), lut);
-          Print8Decimals<Char>(cursor + 8, lsd, lut);
-          return PrintNil<Char>(cursor + 16);
+          D_COUT("\n    Length:16");
+          TPrint8Decimals<Char>(cursor, ToUI4(value), lut);
+          TPrint8Decimals<Char>(cursor + 8, lsd, lut);
+          return TPrintNil<Char>(cursor + 16);
         }
-        Print8or16Decimals<Char>(cursor + 7, lsd, lut, middle_sd, delta);
+        D_COUT("\n    Length:15");
+        TPrint8or16Decimals<Char>(cursor + 7, lsd, lut, middle_sd, delta);
         goto Print7;
       }
     }
@@ -1259,7 +1269,7 @@ Future benchmarks will include SIMD optimizations and some minor tweaks to the a
 
 The Puff Algorithm was invented for the Universal Text Formatter, which serves as the foundation for the F2 Foundational Framework and the Automaton Standard Code for Information Interchange (ASCII) Data Types, a replacement for the C++ std library suitable for embedded systems which is defined in the Serial Chinese Room, Interprocess, and Telemetry (SCRIPT) Specification, or Script for short sometimes called Script^2, and can be found online at [https://github.com/kabuki-starship/script](https://github.com/kabuki-starship/script). Script^2 is the foundation of Kabuki Toolkit (KT), a modern cross-platform C/C++11 toolkit for making intelligent connected technologies, plugins, games, servers, firmware, and art. KT may be found online at [https://github.com/kabuki-starship/kabuki-toolkit](https://github.com/kabuki-starship/kabuki-toolkit).
 
-# 5 Bibliography
+## 5 Bibliography
 
 A. **Printing Floating-Point Numbers Quickly and Accurately with Integers**, ***Florian Loitsch*** 2011 **Source:** [https://www.cs.tufts.edu/~nr/cs257/archive/florian-loitsch/printf.pdf](https://www.cs.tufts.edu/~nr/cs257/archive/florian-loitsch/printf.pdf)
 B. **dtoa-benchmark** ***Milo Yip*** **Source:** [https://github.com/miloyip/dtoa-benchmark](https://github.com/miloyip/dtoa-benchmark)
