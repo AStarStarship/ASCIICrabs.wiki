@@ -16,6 +16,7 @@
    1. [Benchmarks](#benchmarks)
 4. [Conclusion](#conclusion)
    1. [Implications](#implications)
+   1. [Future Research](#future-research)
 5 [Bibliography](#bibliography)
 
 ## License
@@ -279,7 +280,7 @@ In order to eliminate the kDigits00To99 LUT, all one must do is perform manual m
 
 ```C++
 template<typename Char>
-inline Char* PrintTwoDigits (Char* cursor, uintptr_t value) {
+inline Char* PrintTwoDigits (Char* cursor, uint16_t value) {
   Char msd = ((Char)value) / 10,
        lsd = ((Char)value) - msd * 10;
   *cursor++ = '0' + msd;
