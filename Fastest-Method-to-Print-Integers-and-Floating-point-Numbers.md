@@ -1,10 +1,30 @@
 # Fastest Method to Print Integers and Floating-point Numbers
 
-***Notice of Change 2018/10/21:***: *This algorithm just got renamed to the Puff Algorithm, a new faster and more portable early beta version algorithm has been released and the benchmarks listed are of the older slower larger soon to be depreciated Script ItoS, but the only performance difference is at lengths 8 and above so the difference probably won't be noticeable due to the division instructions predominating the if statements times.
+***Notice of Change 2018/10/21:*** *This algorithm just got renamed to the Puff Algorithm, a new faster and more portable early beta version algorithm has been released and the benchmarks listed are of the older slower larger soon to be depreciated Script ItoS, but the only performance difference is at lengths 8 and above so the difference probably won't be noticeable due to the division instructions predominating the if statements times.*
 
- ***Update 2019/07/15***: A bug was discovered in the algorithm with string lengths of 8 which just got corrected. A more robust test benchmark was written using a set number of random variables per string length in the [Script2](https://github.com/kabuki-starship/script2/) ItoS seam. We've got a fancy new console benchmark tool coming very soon.*
+ ***Update 2019/07/15:*** A bug was discovered in the algorithm with string lengths of 8 which just got corrected. A more robust test benchmark was written using a set number of random variables per string length in the [Script2](https://github.com/kabuki-starship/script2/) ItoS seam. We've got a fancy new console benchmark tool coming very soon, the debugging is just taking longer than expected.*
 
-## 1 Overview
+## Content Table
+
+1. [Overview](#overview)
+   4. [State of the Art](#state-of-the-art)
+2. [Innovations](#innovations)
+   1. [Optimized Lookup Tables](#optimized-lookup-tables)
+   2. [Fast Size Search and MSD Conversion](#msd-conversion)
+   3. [Optimized Modulo](#manual-modulo-in-groups-of-8)
+3. [Puff Algorithm](#puff-algorihm)
+   1. [Benchmarks](#benchmarks)
+4. [Conclusion](#conclusion)
+   1. [Implications](#implications)
+5 [Bibliography](#bibliography)
+
+## License
+
+Copyright 2018-9 (C) [Cale McCollough](mailto:calemccollough@gmail.com) and contributors. All rights reserved (R).
+
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at <https://mozilla.org/MPL/2.0/>.
+
+## Overview
 
 This document contains a method to increase the performance of Integer-to-String Algorithm (ItoS) and floating-point-to-string Algorithm (FtoS) conversion using three methods that combine to create the Puff algorithm, simultaneously the world's fast ItoS and an incrementally faster version of the Grisu FtoS. Grisu is the world's fastest FtoS that replaced the Dragon4 algorithm. Grisu is a cartoon dragon, so Puff, as in Puff the Magic Dragon, is an appropriate name an improved version of Grisu[A].
 
@@ -12,39 +32,11 @@ The primary performance boost from Puff comes from performing manual modulo to a
 
 This algorithm is an open-source research-paper-driven innovation, meaning that the algorithm did not exist when the article was created and was actually created through a wiki. From time to time the wiki may get updated until there is no possible way to optimize the innovation so please check back updates to [https://github.com/kabuki-starship/kabuki-toolkit/wiki/Fastest-Way-to-Print-Integers-and-Floating-point-Numbers](https://github.com/kabuki-starship/kabuki-toolkit/wiki/Fastest-Way-to-Print-Integers-and-Floating-point-Numbers) and please submit any errors to [Cale McCollough](http://calemccollough.github.io/) at [cale.mccollough@gmail.com](mailto:cale.mccollough@gmail.com).
 
-### 1.1 Content Table
-
-1. [Overview](##1-overview)
-   1. **Content Table**
-   2. [Author](##11-author)
-   3. [License](##12-license)
-   4. [State of the Art](##13-state-of-the-art)
-2. [Innovations](##2-innovations)
-   1. [Optimized Lookup Tables](##21-optimized-lookup-tables)
-   2. [Fast Size Search and MSD Conversion](##22-msd-conversion)
-   3. [Optimized Modulo](##23-manual-modulo-in-groups-of-8)
-3. [Puff Algorithm](##3-puff-algorihm)
-   1. [Benchmarks](##31-benchmarks)
-4. [Conclusion](##4-conclusion)
-   1. [Implications](##41-implications)
-
-### 1.2 Author
-
-* [Cale McCollough](https://calemccollough.github.io) <[cale.mccollough@gmail.com](mailto:cale.mccollough@gmail.com)>
-
-### 1.3 License
-
-Copyright 2018-2019 (C) [Cale McCollough](mailto:calemccollough@gmail.com) and contributors. All rights reserved (R).
-
-Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License [here](http://www.apache.org/licenses/LICENSE-2.0).
-
-Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.
-
-### 1.4 State of the Art
+### State of the Art
 
 In order to print floating-point numbers you must also print integers. The fastest method to print floating-point numbers is the Grisu2 algorithm, and the algorithm works faster by printing two integers at a time.
 
-#### 1.4.a Printing Integers
+#### Printing Integers
 
 The fastest way to convert from an integer to a string (ItoS) is using modulo 100 arithmetic and a lookup table string of ASCII bytes for numbers 00 through 99.
 
@@ -102,7 +94,7 @@ while(value > 0) {
 }
 ```
 
-### 1.4.b Printing Floating-point Numbers
+### Printing Floating-point Numbers
 
 The fastest algorithm to print floating-point numbers is the Grisu2 algorithm outlined in the research paper Printing Floating-point Numbers Quickly and Accurately by Florian Loitsch which can be found at:
 
@@ -150,19 +142,17 @@ void digit_gen(diy_fp Mp, diy_fp delta, char* buffer, int* len, int* K) {
 }
 ```
 
-## 2 Prior Art Improvements
+## Prior Art Improvements
 
 Puff innovates over the prior art by making a single C++ templated class that can print UTF-8, UTF-16, and UTF-32 using three optimizations: Optimized Lookup Tables for printing both integers and floating-point numbers, faster conversion of the Most Significant Decimal, and optimized Modulo 100 arithmetic.
 
-### 2.1 Optimized Lookup Table
+### Optimized Lookup Table
 
 x86 CPUs allow for unaligned memory access but it's slow for older CPUs and other CPUs, such as ARM Cortex-M0, do not allow for unaligned memory access. C++ does not guarantee word-alignment of static const strings. An easy solution is to convert the digits 00 through 99 into 16-bit types for 00, 01, .., 99. This consequentially makes the code easier to read and lets the compiler do the bit shift right/left optimization to multiply/divide by 2.
 
-### 2.1.a LUT layout
+### LUT layout
 
-
-
-### 2.1.b Big-endian Aligned Lookup Table
+### Big-endian Aligned Lookup Table
 
 ```C++
 static const uint16_t kDigits00To99[100] = {
@@ -180,11 +170,11 @@ static const uint16_t kDigits00To99[100] = {
     0x3939 };
 ```
 
-### 2.2 Fast Size Search and MSD Conversion
+### Fast Size Search and MSD Conversion
 
 To optimize the search for the size we must calculate the min and max values of the corresponding string lengths and bit widths. Below is a table of 2^N of the ranges where the string length differs by one and where N is an integer in the range [1, 32]. For grouping purposes, there is no length 0 through 1 group so groups start at length 1-2, 2-3,..., 9-10 for a total of 10 groups.
 
-### 2.2.a ItoS Bit Ranges
+***ItoS Bit Ranges***
 
 The maximum value for each power of 2 was calculated using the formula `2^N-1`. The table lists values up to 64-bits but only 32-bits are used for the Puff Algorithm.
 
@@ -207,14 +197,13 @@ The maximum value for each power of 2 was calculated using the formula `2^N-1`. 
 |   15   | 3.28E+04     |   31   |   2.15E+09   | **47** | **1.41E+14** |   63   |   9.22E+18   |
 |   16   | 6.55E+04     |   32   |   4.29E+09   |   48   |   2.81E+14   | **64** | **1.84E+19** |
 
-
 One very important observation is that most of the string lengths are clustered into groups of 3 or 4. Another observation is that on the edge cases where the length changes by one decimal, the MSD of that value will always be a 1. We can use this property to more quickly convert the MSD when you are searching for the converted number string length.
 
-### 2.2.b Partitioning
+### Partitioning
 
 In order to convert the integer, you need to search for the length. Numbers length 1 and 2 may quickly be converted without any division. For these numbers, the overhead of the function call is a much higher ratio so it really speeds up the algorithm to have those lengths be the fastest paths. For large numbers with lots of division instructions, it doesn't matter if there is an extra nested if statement so the largest numbers need to be the highest nested level. For these reasons sizes where searched for in groups of 3 digits in the root, 3 digits in the first nested if level, and 2 digits in the next level for lengths 7 and 8 and two more digits in the last nested level (@note this will change to groups of 3, 3 and 4.
 
-### 2.2.c Converting 8 or Less Decimals at a Time
+### Converting 8 or Less Decimals at a Time
 
 There are two fast MSD conversion techniques used in the Puff ItoS Algorithm. The first MSD conversion occurs when the MSD of the bit ranges from Section 2.3.a is a 1. This process is further optimized by choosing the path with the smallest range as the nested if statement.
 
@@ -301,7 +290,7 @@ inline Char* PrintTwoDigits (Char* cursor, uintptr_t value) {
 
 ---
 
-## 3 Puff Algorithm
+## Puff Algorithm
 
 Below is the Puff ItoS Algorithm with the debug information included so you can watch the algorithm at work. The algorithm is not presented in header-only format because it contains static data that would get duplicated in an executable if compiled into a precompiled library. The file organization is engineered for rapid compilation by hiding through the use of a C Application Binary Interface (ABI) with hidden C++ template implementation. This provides faster compilation time than the C equivalent while providing an easier to understand algorithm.
 
@@ -721,7 +710,7 @@ Char* TPrintUnsigned(Char* cursor, Char* stop, UI value) {
 
 ---
 
-## 4.1 Benchmarks
+### Benchmarks
 
 The benchmarks consist of a time delta for each number of bits 1-32 and three sets of data. Benchmark excludes sprintf because it takes so long it squishes the benchmark too much to see the fastest algorithms.
 
@@ -731,7 +720,7 @@ The benchmarks consist of a time delta for each number of bits 1-32 and three se
 
 For detailed benchmark values, please visit [https://goo.gl/xaj2si](https://goo.gl/xaj2si). For the benchmark code, please visit [https://goo.gl/DBAooi](https://goo.gl/DBAooi) and for benchmark methodology please read our article Benchmarking Software in C++ at [https://goo.gl/i7NFJf](https://goo.gl/i7NFJf).
 
-# 4.2 Grisu Optimization
+### Grisu Optimization
 
 The Grisu algorithm was written by Florian Loitsch[A]. It was originally taken by from Milo Yip[B]. The primary increase in performance comes from performing manual modulo rather than mod 10 div 10. There is some speed up from applying the Puff size search technique, but it is minimal setup compared to the division loops.
 
@@ -1240,7 +1229,7 @@ Char* TPrint(Char* begin, SIW size, DBL value) {
 
 ---
 
-## 4 Conclusion
+## Conclusion
 
 The Puff Algorithm is a lot faster than the Modulo 10 and Modulo 100 techniques; on average about twice as fast for numbers less than 5 digits, a respectable 12% faster for 5 digits, and back up to about 30% to 39% faster for more than 6 digits. The Mod10 algorithm is faster than the Mod100 for 4 or fewer digits but the Modulo 100 performs better for large numbers; the Puff ItoS Algorithm, however, has the useful property that it outperforms both algorithms for both small and large numbers and when averaged out is still faster for integers strings of length 5. This performance though is entirely dependent on the range used in practice. The benchmarks per bit count and decimal count reveal different characteristics.
 
@@ -1250,7 +1239,7 @@ One fascinating point to note about the benchmark is where the Modulo 10 and Mod
 
 The overall size of the Puff ItoS Algorithm is larger due to the special cases, making it not suitable for some embedded purposes. For embedded systems ROM size is often more important and the Modulo 10 technique may be preferred.
 
-### 4.1 Implications
+### Implications
 
 While printing numbers isn't a primary CPU task for most client-side apps it is a major CPU burden for many servers and it is very common to convert large JSON dictionaries and XML objects to text for serialization. Anyone who has had to sit there while a large JSON or XML object is being transceived knows how much time this can take, along with the fact that most of the numbers converted will be smaller. This savings for web servers and data centers could possibly be in millions of dollars in reduced power and the battery time saved on embedded systems can be significant. The Puff ItoS Algorithm has applications in the following fields:
 
@@ -1263,13 +1252,13 @@ While printing numbers isn't a primary CPU task for most client-side apps it is 
 * Battery powered systems.
 * General purpose computing.
 
-### 4.2 Future Research
+### Future Research
 
 Future benchmarks will include SIMD optimizations and some minor tweaks to the algorithm and a mod 10 version of the algorithm. There is a small amount of jitter in the benchmark results and the next benchmark iteration will include a better benchmark convergence algorithm that exits after convergence to a specified error threshold.
 
 The Puff Algorithm was invented for the Universal Text Formatter, which serves as the foundation for the F2 Foundational Framework and the Automaton Standard Code for Information Interchange (ASCII) Data Types, a replacement for the C++ std library suitable for embedded systems which is defined in the Serial Chinese Room, Interprocess, and Telemetry (SCRIPT) Specification, or Script for short sometimes called Script^2, and can be found online at [https://github.com/kabuki-starship/script](https://github.com/kabuki-starship/script). Script^2 is the foundation of Kabuki Toolkit (KT), a modern cross-platform C/C++11 toolkit for making intelligent connected technologies, plugins, games, servers, firmware, and art. KT may be found online at [https://github.com/kabuki-starship/kabuki-toolkit](https://github.com/kabuki-starship/kabuki-toolkit).
 
-## 5 Bibliography
+## Bibliography
 
 A. **Printing Floating-Point Numbers Quickly and Accurately with Integers**, ***Florian Loitsch*** 2011 **Source:** [https://www.cs.tufts.edu/~nr/cs257/archive/florian-loitsch/printf.pdf](https://www.cs.tufts.edu/~nr/cs257/archive/florian-loitsch/printf.pdf)
 B. **dtoa-benchmark** ***Milo Yip*** **Source:** [https://github.com/miloyip/dtoa-benchmark](https://github.com/miloyip/dtoa-benchmark)
