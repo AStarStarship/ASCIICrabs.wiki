@@ -7,7 +7,7 @@
 ## Content Table
 
 1. [Overview](#overview)
-   4. [State of the Art](#state-of-the-art)
+   1. [State of the Art](#state-of-the-art)
 2. [Innovations](#innovations)
    1. [Optimized Lookup Tables](#optimized-lookup-tables)
    2. [Fast Size Search and MSD Conversion](#msd-conversion)
