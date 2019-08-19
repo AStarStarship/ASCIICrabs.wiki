@@ -3,7 +3,7 @@
 ## Content Table
 
 1. [Overview](#overview)
-   4. [std::align](#stdalign)
+   1. [std::align](#stdalign)
 2. [Algorithms](#algorihm)
    1. [Negative Offset Method](#negative-offset-method)
    2. [Negative Mask Method](#negative-mask-method)
