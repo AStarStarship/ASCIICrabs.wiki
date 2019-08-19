@@ -12,9 +12,11 @@
 
 ## License
 
-Copyright 2018-9 (C) [Cale McCollough](mailto:calemccollough@gmail.com). All rights reserved (R).
+Copyright 2018-9 (C) Cale McCollough. All rights reserved (R).
 
 This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at <https://mozilla.org/MPL/2.0/>.
+
+This Source Code Form is also available in other licenses upon request. You can contact the copyright holder at <https://calemccollough.github.io>.
 
 This article cites two algorithms for Fair use of educational purposes that are not the creation of the author, one from the GNU GCC compiler which is copyright of the Free Software Foundation, Inc., and the other from Visual-C++ compiler which is copyright of Microsoft Corporation.
 
