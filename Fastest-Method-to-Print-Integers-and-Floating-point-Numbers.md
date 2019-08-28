@@ -1,6 +1,6 @@
 # Fastest Method to Print Integers and Floating-point Numbers
 
-***Notice of Change 2019/8/18:*** *This article features benchmarks the 32-bit only version of the Puff Algoirhm previously called the Script ItoS, but the algorithm was replaced with a hybrid 32-bit/64-bit version. We are seeking some help with the benchmark. Thanks.*
+***Notice of Change 2019/8/18:*** *This article features benchmarks the [32-bit version of the Puff Algoirhm previously called the Script ItoS](https://github.com/kabuki-starship/kabuki_toolkit/blob/master/projects/script2_benchmark/script2/itos/print_itos_script1.cc), but the algorithm was replaced with a hybrid 32-bit/64-bit version, but they only differ in a few single-cycle instructions. We have a robust IoT benchmarking engine coming out soon called Kabuki Benchmark and could use some help. Thanks.*
 
 ## Content Table
 
