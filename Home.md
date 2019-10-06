@@ -7,9 +7,6 @@ Below are the Computer Science innovations that power SCRIPT Script (Script2). I
 * [Fastest Method to Print Integers and Floating-point Numbers](https://github.com/kabuki-starship/script2/wiki/Fastest-Method-to-Print-Integers-and-Floating-point-Numbers)
 * [Fastest Method to Align Pointers](https://github.com/kabuki-starship/script2/wiki/Fastest-Method-to-Align-Pointers)
 
-## Author
-* [Cale McCollough](https://calemccollough.github.io) <[cale.mccollough@gmail.com](mailto:cale.mccollough@gmail.com)>
-
 ## License
 
 Copyright 2014-9 © [Kabuki Starship™](https://kabukistarship.com); all rights reserved.
