@@ -1,6 +1,6 @@
 # Fastest Method to Print Integers and Floating-point Numbers
 
-***Notice of Change 2019/8/18:*** *This article features benchmarks the [32-bit version of the Puff Algoirhm previously called the Script ItoS](https://github.com/kabuki-starship/kabuki_toolkit/blob/master/projects/script2_benchmark/script2/itos/print_itos_script1.cc), but the algorithm was replaced with a hybrid 32-bit/64-bit version, but they only differ in a few single-cycle instructions. We have a robust IoT benchmarking engine coming out soon called Kabuki Benchmark and could use some help. Thanks.*
+***Notice of Change 2019/10/14:*** *This article features benchmarks the [32-bit version of the Puff Algoirhm previously called the Script ItoS](https://github.com/kabuki-starship/kabuki_toolkit/blob/master/projects/script2_benchmark/script2/itos/print_itos_script1.cc), but the algorithm was replaced with a hybrid 32-bit/64-bit version, but they only differ in a few single-cycle instructions. We have a robust IoT benchmarking engine coming out soon called Kabuki Benchmark and could use some help. Also, I just discovered Ryu and so hit me up if you want to [help me integrate and benchmark the updates](https://github.com/ulfjack/ryu/issues/120). Thanks.*
 
 ## Content Table
 
@@ -179,24 +179,40 @@ To optimize the search for the size we must calculate the min and max values of 
 
 The maximum value for each power of 2 was calculated using the formula `2^N-1`. The table lists values up to 64-bits but only 32-bits are used for the Puff Algorithm.
 
-| #bits  |     max      | #bits  |     max      | #bits  |     max      | #bits  |     max      |
-|:------:|:------------:|:------:|:------------:|:------:|:------------:|:------:|:------------:|
-|    1   |   1.00E+00   | **17** | **1.31E+05** |   33   |   8.59E+09   |   49   |   5.63E+14   |
-|    2   |   3.00E+00   |   18   |   2.62E+05   | **34** | **1.72E+10** | **50** | **1.13E+15** |
-|    3   |   7.00E+00   |   19   |   5.24E+05   |   35   |   3.44E+10   |   51   |   2.25E+15   |
-| **4**  | **1.50E+01** | **20** | **1.05E+06** |   36   |   6.87E+10   |   52   |   4.50E+15   |
-|    5   |   1.60E+01   |   21   |   2.10E+06   | **37** | **1.37E+11** |   53   |   9.01E+15   |
-|    6   |   6.30E+01   |   22   |   4.19E+06   |   38   |   2.75E+11   | **54** | **1.80E+16** |
-| **7**  | **1.27E+02** |   23   |   8.39E+06   |   39   |   5.50E+11   |   55   |   3.60E+16   |
-|    8   |   2.55E+02   | **24** | **1.68E+07** | **40** | **1.10E+12** |   56   |   7.21E+16   |
-|    9   |   5.11E+02   |   25   |   3.36E+07   |   41   |   2.20E+12   | **57** | **1.44E+17** |
-| **10** | **1.02E+03** |   26   |   6.71E+07   |   42   |   4.40E+12   |   58   |   2.88E+17   |
-|   11   |   2.05E+03   | **27** | **1.34E+08** |   43   |   8.80E+12   |   59   |   5.76E+17   |
-|   12   |   4.10E+03   |   28   |   2.68E+08   | **44** | **1.76E+13** | **60** | **1.15E+18** |
-|   13   |   8.19E+03   |   29   |   5.37E+08   |   45   |   3.52E+13   |   61   |   2.31E+18   |
-| **14** | **1.64E+04** | **30** | **1.07E+09** |   46   |   7.04E+13   |   62   |   4.61E+18   |
-|   15   | 3.28E+04     |   31   |   2.15E+09   | **47** | **1.41E+14** |   63   |   9.22E+18   |
-|   16   | 6.55E+04     |   32   |   4.29E+09   |   48   |   2.81E+14   | **64** | **1.84E+19** |
+| #Bits | Max | #Bits | Max | #Bits | #Bits | Max |
+|:-----:|:---:|:-----:|:---:|:-----:|:-----:|:---:|
+|  1 | 1.00E+00 | 33 | 8.59E+09 | 65 | 3.69E+19 |  97 | **1.58E+29** |
+|  2 | 3.00E+00 | 34 | **1.72E+10** | 66 | 7.38E+19 |  98 | 3.17E+29 |
+|  3 | 7.00E+00 | 35 | 3.44E+10 | 67 | **1.48E+20** |  99 | 6.34E+29 |
+|  4 | **1.50E+01** | 36 | 6.87E+10 | 68 | 2.95E+20 | 100 | 1.27E+30 |
+|  5 | 3.10E+01 | 37 | 1.37E+11 | 69 | 5.90E+20 | 101 | 2.54E+30 |
+|  6 | 6.30E+01 | 38 | 2.75E+11 | 70 | **1.18E+21** | 102 | 5.07E+30 |
+|  7 | **1.27E+02** | 39 | 5.50E+11 | 71 | 2.36E+21 | 103 | **1.01E+31** |
+|  8 | 2.55E+02 | 40 | **1.10E+12** | 72 | 4.72E+21 | 104 | 2.03E+31 |
+|  9 | 5.11E+02 | 41 | 2.20E+12 | 73 | 9.44E+21 | 105 | 4.06E+31 |
+| 10 | **1.02E+03** | 42 | 4.40E+12 | 74 | **1.89E+22** | 106 | 8.11E+31 |
+| 11 | 2.05E+03 | 43 | 8.80E+12 | 75 | 3.78E+22 | 107 | **1.62E+32** |
+| 12 | 4.10E+03 | 44 | **1.76E+13** | 76 | 7.56E+22 | 108 | 3.25E+32 |
+| 13 | 8.19E+03 | 45 | 3.52E+13 | 77 | **1.51E+23** | 109 | 6.49E+32 |
+| 14 | **1.64E+04** | 46 | 7.04E+13 | 78 | 3.02E+23 | 110 | **1.30E+33** |
+| 15 | 3.28E+04 | 47 | **1.41E+14** | 79 | 6.04E+23 | 111 | 2.60E+33 |
+| 16 | 6.55E+04 | 48 | 2.81E+14 | 80 | **1.21E+24** | 112 | 5.19E+33 |
+| 17 | **1.31E+05** | 49 | 5.63E+14 | 81 | 2.42E+24 | 113 | **1.04E+34** |
+| 18 | 2.62E+05 | 50 | **1.13E+15** | 82 | 4.84E+24 | 114 | 2.08E+34 |
+| 19 | 5.24E+05 | 51 | 2.25E+15 | 83 | 9.67E+24 | 115 | 4.15E+34 |
+| 20 | 1.05E+06 | 52 | 4.50E+15 | 84 | **1.93E+25** | 116 | 8.31E+34 |
+| 21 | 2.10E+06 | 53 | 9.01E+15 | 85 | 3.87E+25 | 117 | **1.66E+35** |
+| 22 | 4.19E+06 | 54 | **1.80E+16** | 86 | 7.74E+25 | 118 | 3.32E+35 |
+| 23 | 8.39E+06 | 55 | 3.60E+16 | 87 | **1.55E+26** | 119 | 6.65E+35 |
+| 24 | **1.68E+07** | 56 | 7.21E+16 | 88 | 3.09E+26 | 120 | **1.33E+36** |
+| 25 | 3.36E+07 | 57 | **1.44E+17** | 89 | 6.19E+26 | 121 | 2.66E+36 |
+| 26 | 6.71E+07 | 58 | 2.88E+17 | 90 | **1.24E+27** | 122 | 5.32E+36 |
+| 27 | **1.34E+08** | 59 | 5.76E+17 | 91 | 2.48E+27 | 123 | **1.06E+37** |
+| 28 | 2.68E+08 | 60 | **1.15E+18** | 92 | 4.95E+27 | 124 | 2.13E+37 |
+| 29 | 5.37E+08 | 61 | 2.31E+18 | 93 | 9.90E+27 | 125 | 4.25E+37 |
+| 30 | **1.07E+09** | 62 | 4.61E+18 | 94 | **1.98E+28** | 126 | 8.51E+37 |
+| 31 | 2.15E+09 | 63 | 9.22E+18 | 95 | 3.96E+28 | 127 | **1.70E+38** |
+| 32 | 4.29E+09 | 64 | **1.84E+19** | 96 | 7.92E+28 | 128 | 3.40E+38 |
 
 One very important observation is that most of the string lengths are clustered into groups of 3 or 4. Another observation is that on the edge cases where the length changes by one decimal, the MSD of that value will always be a 1. We can use this property to more quickly convert the MSD when you are searching for the converted number string length.
 
