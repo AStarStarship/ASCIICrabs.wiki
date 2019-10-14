@@ -214,6 +214,8 @@ The maximum value for each power of 2 was calculated using the formula `2^N-1`. 
 | 31 | 2.15E+09 | 63 | 9.22E+18 | 95 | 3.96E+28 | 127 | **1.70E+38** |
 | 32 | 4.29E+09 | 64 | **1.84E+19** | 96 | 7.92E+28 | 128 | 3.40E+38 |
 
+*Please note, the table only shows 3 rows, I'll update that ASAP (2019/10/24)*
+
 One very important observation is that most of the string lengths are clustered into groups of 3 or 4. Another observation is that on the edge cases where the length changes by one decimal, the MSD of that value will always be a 1. We can use this property to more quickly convert the MSD when you are searching for the converted number string length.
 
 ### Partitioning
