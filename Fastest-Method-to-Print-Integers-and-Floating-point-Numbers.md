@@ -244,11 +244,15 @@ inline Char* Print8Decimals(Char* cursor, uint32_t value_ui4,
   digits6and5 -= pow_10_ui2 * digits8and7;
   digits2and1 -= pow_10_ui2 * digits4and3;
   PrintCharPair(cursor, lut[digits8and7]);
-  PrintCharPair(cursor + 2, lut[digits6and5]);
-  PrintCharPair(cursor + 4, lut[digits4and3]);
-  PrintCharPair(cursor + 6, lut[digits2and1]);
+  auto increment = 2;
+  cursor += increment;
+  PrintCharPair(cursor, lut[digits6and5]);
+  cursor += increment;
+  PrintCharPair(cursor, lut[digits4and3]);
+  cursor += increment;
+  PrintCharPair(cursor, lut[digits2and1]);
   PRINT_PRINTED; //< This is a macro defined below.
-  return cursor + 8;
+    return cursor + increment;
 }
 ```
 
@@ -615,7 +619,8 @@ Char* TPrintUnsigned(Char* cursor, Char* stop, UI value) {
       pow_10_ui4 = 10000000;  //< 10^7
       if (value >= pow_10_ui4) {
         D_COUT("\n    Range:[10000000, 16777216] length:8");
-        return TPrint8Decimals<Char>(cursor, ToUI4(value), lut);
+        cursor = TPrint8Decimals<Char>(cursor, ToUI4(value), lut);
+        return TPrintNil<Char>(cursor);
       }
     Print7:
       D_COUT("\n    Range:[1048576, 9999999] length:7");
