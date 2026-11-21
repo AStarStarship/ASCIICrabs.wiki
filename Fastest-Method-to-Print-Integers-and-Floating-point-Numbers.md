@@ -1,10 +1,10 @@
 ## Abstract
 
-Converting binary integers and IEEE-754 floating-point values into decimal text lies on the critical path of logging, serialization, diagnostics, and text-based I/O. This paper presents **Puff**, a collection of low-level optimizations for unsigned integer-to-string (`ItoS`) and floating-point-to-string (`FtoS`) formatting. Puff combines three complementary techniques:
+Converting binary integers and IEEE-754 floating-point values into decimal text lies on the critical path of logging, serialization, diagnostics, and text-based I/O. This paper presents **Puff**, as in the magic dragon, a collection of low-level optimizations for unsigned integer-to-string (`ItoS`) and floating-point-to-string (`FtoS`) formatting. Puff combines three complementary techniques:
 
 1. a **packed 16-bit digit-pair lookup table** encoding ASCII pairs `"00"` through `"99"` in host byte order,
-2. **constant-length decimal buckets** for $O(1)$ output-length prediction via width-delegated threshold comparisons, and
-3. **power-of-two divide-and-conquer decomposition**, which recursively bisects decimal blocks of width $2^k$ by $10^{2^{k-1}}$ ($8 \to 4 \to 2$ digits) to reduce 64-bit arithmetic, narrow operand widths, and expose instruction-level parallelism.
+2. **constant-length decimal buckets** for $`O(1)`$ output-length prediction via width-delegated threshold comparisons, and
+3. **power-of-two divide-and-conquer decomposition**, which recursively bisects decimal blocks of width $`2^k`$ by $`10^{2^{k-1}}`$ ($`8 \to 4 \to 2`$ digits) to reduce 64-bit arithmetic, narrow operand widths, and expose instruction-level parallelism.
 
 The resulting dependency-free, header-only C++23 integer formatter converts a `uint32_t` in 9.8 ns and a `uint64_t` in 21.3 ns on commodity x86-64 hardware—achieving a 3–4.6× speedup over `snprintf`. For floating-point formatting, we demonstrate how Puff's power-of-two emitter serves as an algorithm-agnostic decimal backend for modern shortest-round-trip algorithms (including Ryū, Schubfach, Dragonbox, and Tejú Jaguá), with direct synergy for multi-digit trailing-zero elimination. Finally, we present a correctness post-mortem analyzing two decimal-bucket boundary defects exposed by full-width differential fuzzing and document the verified remediation.
 
@@ -19,7 +19,7 @@ Puff originated as a high-throughput unsigned integer formatter (`ItoS`) built a
 This paper makes four contributions:
 
 * A **self-contained, drop-in C++23 reference implementation** of the Puff unsigned `ItoS` core, fuzz-verified against `snprintf` across more than 2.7 million test cases spanning 16-, 32-, and 64-bit ranges (Section 4).
-* An architectural analysis of **power-of-two divide-and-conquer decimal splitting**, demonstrating why recursive bisection across $2^k$-digit blocks ($10^{2^{k-1}}$ splits) achieves logarithmic critical-path depth and outperforms serial base-10 and base-100 loops (Section 3.3).
+* An architectural analysis of **power-of-two divide-and-conquer decimal splitting**, demonstrating why recursive bisection across $`2^k`$-digit blocks ($`10^{2^{k-1}}`$ splits) achieves logarithmic critical-path depth and outperforms serial base-10 and base-100 loops (Section 3.3).
 * A **modern `FtoS` integration blueprint** showing how Puff's emission tree decouples cleanly from shortest-round-trip significand extraction across Ryū, Schubfach, Dragonbox, and Tejú Jaguá (Section 5).
 * A **correctness post-mortem** documenting two subtle off-by-one defects where binary width thresholds bisect decimal-length intervals, alongside a type-punning regression identified during code review (Section 6).
 
@@ -39,22 +39,21 @@ while (value >= 100) {
 }
 if (value >= 10) write_pair(cursor, kDigits00To99[value]);
 else             write_digit(cursor, value);
-
 ```
 
 Modern optimizing compilers lower division by a compile-time constant (`value / 100`) into a reciprocal multiply-and-shift sequence rather than emitting a slow hardware `div` instruction [1]. Even so, a base-100 loop remains bottlenecked by a **serial loop-carried dependency chain**: each iteration requires the previous 64-bit quotient before the next multiply-shift can begin. For a 20-digit `uint64_t`, this forms a linear chain of up to 10 dependent 64-bit reciprocal multiplications.
 
 Contemporary ultra-fast `ItoS` algorithms break this bottleneck along two distinct axes:
 
-* **Divide-and-conquer decimal splitting** (Puff; AppNexus): recursively partitions the integer by powers of $10^{2^k}$ into independent sub-blocks, collapsing the critical dependency chain from linear to logarithmic depth while narrowing operands from 64-bit to 32-bit and 16-bit registers.
-* **Branch-specialized fixed-point fractional scaling** (Anhalt's `jeaiii` algorithm, formalized by Jeon [7]): maps each length bucket into a fixed-point fraction $y \approx n \cdot 2^D / 10^k$ and extracts two digits per multiplication by 100 from the upper bits. While `jeaiii` achieves minimal scalar latency when hot in instruction cache, its fully unrolled per-length code paths carry a substantially larger instruction-cache footprint than Puff's compact recursive primitives.
+* **Divide-and-conquer decimal splitting** (Puff; AppNexus): recursively partitions the integer by powers of $`10^{2^k}`$ into independent sub-blocks, collapsing the critical dependency chain from linear to logarithmic depth while narrowing operands from 64-bit to 32-bit and 16-bit registers.
+* **Branch-specialized fixed-point fractional scaling** (Anhalt's `jeaiii` algorithm, formalized by Jeon [7]): maps each length bucket into a fixed-point fraction $`y \approx n \cdot 2^D / 10^k`$ and extracts two digits per multiplication by 100 from the upper bits. While `jeaiii` achieves minimal scalar latency when hot in instruction cache, its fully unrolled per-length code paths carry a substantially larger instruction-cache footprint than Puff's compact recursive primitives.
 
 ### 2.2 Floating-Point-to-String Conversion
 
 Fast shortest-round-trip `FtoS` conversion has evolved rapidly over the past decade:
 
 * **Grisu2 / Grisu3** (Loitsch, 2010 [2]) introduced cached powers of ten and 64-bit DIY floating-point arithmetic to format roughly 99.5% of inputs rapidly, falling back to Dragon4's arbitrary-precision arithmetic on boundary cases.
-* **Ryū** (Adams, 2018 [4]) eliminated the fallback entirely while simplifying the correctness proof, using fixed-width integer multiply-and-shift scaling against a lookup table of $5^k$ factors and an iterative loop to strip trailing decimal zeros.
+* **Ryū** (Adams, 2018 [4]) eliminated the fallback entirely while simplifying the correctness proof, using fixed-width integer multiply-and-shift scaling against a lookup table of $`5^k`$ factors and an iterative loop to strip trailing decimal zeros.
 * **Schubfach** (Giulietti, 2018–2021 [5]) applied the pigeonhole principle to compute the shortest significand directly without Ryū's iterative interval-narrowing loop, achieving adoption in OpenJDK.
 * **Dragonbox** (Jeon, 2020 [6]) combined Schubfach's direct interval analysis with fast modular-inverse divisibility checks for powers of ten, becoming the default engine in `{fmt}` and modern C++ formatting libraries.
 * **Tejú Jaguá** (Neri, 2024 [8]) further streamlines binary-to-decimal significand extraction using compact integer arithmetic, targeting standard library implementations such as GCC's `libstdc++`.
@@ -67,7 +66,7 @@ Crucially, all four post-Grisu algorithms share an identical two-stage structure
 
 ### 3.1 Packed 16-Bit Digit Lookup Table
 
-Puff encodes the 100 two-digit ASCII strings `"00"` through `"99"` as an array of 100 `uint16_t` words rather than 200 individual `char` elements. Entries are pre-ordered for the target architecture's endianness so that a 2-byte `std::memcpy` emits both ASCII bytes in display order in a single store instruction. On little-endian hosts, `"05"` is stored as `0x3530` (placing `'0'` at byte offset 0 and `'5'` at offset 1); on big-endian hosts, it is stored as `0x3035`. At 200 bytes, the table fits within four 64-byte L1 data cache lines.
+Puff encodes the 100 two-digit ASCII strings `"00"` through `"99"` as an array of 100 `uint16_t` words rather than 200 individual `char` elements. Entries are pre-ordered for the target architecture's endianness so that a 2-byte `std::memcpy` emits both ASCII bytes in display order in a single store instruction. On little-endian hosts, `"05"` is stored as `0x3530` (placing `'0'` at byte offset 0 and `'5'` at byte offset 1); on big-endian hosts, it is stored as `0x3035`. At 200 bytes, the table fits within four 64-byte L1 data cache lines.
 
 Endianness handling is isolated to the table definition:
 
@@ -79,12 +78,11 @@ inline constexpr u16 kDigits00To99[100] = {
     0x3030, 0x3130, /* "00", "01", ... */
 #endif
 };
-
 ```
 
 ### 3.2 Constant-Length Decimal Buckets and Branchless Trade-Offs
 
-To write digits directly into their final buffer offsets without a reversal pass—and to perform upfront bounds validation—Puff predicts the exact decimal length via nested threshold comparisons. To shorten comparison chains for smaller values, wider routines delegate to narrower ones: `Len32` delegates values below $2^{16}$ to `Len16`, and `Len64` delegates values below $2^{32}$ to `Len32`.
+To write digits directly into their final buffer offsets without a reversal pass—and to perform upfront bounds validation—Puff predicts the exact decimal length via nested threshold comparisons. To shorten comparison chains for smaller values, wider routines delegate to narrower ones: `Len32` delegates values below $`2^{16}`$ to `Len16`, and `Len64` delegates values below $`2^{32}`$ to `Len32`.
 
 Because no positive power of two equals a power of ten, every binary delegation threshold bisects a decimal-length bucket. The delegating routine must therefore include an explicit check for the upper tail of the straddled bucket:
 
@@ -95,34 +93,35 @@ inline int Len32(u32 v) noexcept {
     if (v < 1000000) return 6;
     // ...
 }
-
 ```
 
 Omitting these tail intervals caused the boundary defects documented in Section 6.
 
-**Architectural Trade-Off:** Nested threshold comparisons execute with minimal latency when input magnitudes are skewed or clustered (the common case for counters, HTTP status codes, and timestamps), because hardware branch predictors lock onto the dominant bucket. Conversely, on workloads with uniformly random *digit lengths* (log-uniform distributions), branch mispredictions can add 10–15 cycles. In those regimes, a well-known branchless alternative computes a base-2 log approximation via `std::bit_width` (lowering to `lzcnt`/`bsr` on x86-64), maps it through a small table of powers of ten using $\lfloor \text{bit\_width}(v) \cdot \log_{10}(2) \rfloor$, and corrects the estimate with a single branchless comparison (`approx + (v >= kPow10[approx])`). Puff retains nested comparisons for portability and zero table overhead on skewed workloads, while keeping `Len` cleanly isolated so callers can swap in a `bit_width`-based estimator when targeting log-uniform inputs.
+**Architectural Trade-Off:** Nested threshold comparisons execute with minimal latency when input magnitudes are skewed or clustered (the common case for counters, HTTP status codes, and timestamps), because hardware branch predictors lock onto the dominant bucket. Conversely, on workloads with uniformly random *digit lengths* (log-uniform distributions), branch mispredictions can add 10–15 cycles. In those regimes, a well-known branchless alternative computes a base-2 log approximation via `std::bit_width` (lowering to `lzcnt`/`bsr` on x86-64), maps it through a small table of powers of ten using $`\lfloor \text{bit\_width}(v) \cdot \log_{10}(2) \rfloor`$, and corrects the estimate with a single branchless comparison (`approx + (v >= kPow10[approx])`). Puff retains nested comparisons for portability and zero table overhead on skewed workloads, while keeping `Len` cleanly isolated so callers can swap in a `bit_width`-based estimator when targeting log-uniform inputs.
 
 ### 3.3 Power-of-Two Divide-and-Conquer Decomposition
 
-The core algorithmic contribution of Puff is **power-of-two divide-and-conquer decimal decomposition**. Rather than peeling a fixed linear stride of digits per iteration, Puff treats a block of $D = 2^k$ decimal digits as a binary tree, splitting it into two independent halves of $2^{k-1}$ digits by dividing by $10^{2^{k-1}}$:
+The core algorithmic contribution of Puff is **power-of-two divide-and-conquer decimal decomposition**. Rather than peeling a fixed linear stride of digits per iteration, Puff treats a block of $`D = 2^k`$ decimal digits as a binary tree, splitting it into two independent halves of $`2^{k-1}`$ digits by dividing by $`10^{2^{k-1}}`$:
 
-$$T(2^k) = \text{Split}\!\left(10^{2^{k-1}}\right) + 2 \cdot T\!\left(2^{k-1}\right), \qquad T(2^1) = \text{LUT}_{100}$$
+```math
+T(2^k) = \operatorname{Split}\left(10^{2^{k-1}}\right) + 2 \cdot T\left(2^{k-1}\right), \qquad T(2^1) = \mathrm{LUT}_{100}
+```
 
 Tracing the recursion down to the 2-digit lookup base case:
 
-* **$2^3 = 8$ digits (`Print8`):** Divides a 32-bit block by $10^{2^2} = 10^4$, yielding two independent 16-bit halves (`hi` and `lo`) of $2^2 = 4$ digits each.
-* **$2^2 = 4$ digits (`Print4`):** Divides each 16-bit half by $10^{2^1} = 10^2$, yielding two independent 2-digit pairs (`hi` and `lo`).
-* **$2^1 = 2$ digits (`Print2`):** Resolves each 2-digit pair in $O(1)$ via `kDigits00To99`.
+* **8 digits** ($`2^3`$, `Print8`): Divides a 32-bit block by $`10^{2^2} = 10^4`$, yielding two independent 16-bit halves (`hi` and `lo`) of $`2^2 = 4`$ digits each.
+* **4 digits** ($`2^2`$, `Print4`): Divides each 16-bit half by $`10^{2^1} = 10^2`$, yielding two independent 2-digit pairs (`hi` and `lo`).
+* **2 digits** ($`2^1`$, `Print2`): Resolves each 2-digit pair in $`O(1)`$ via `kDigits00To99`.
 
-The top-level `Print` driver mirrors the exact same power-of-two progression ($10^{2^3} = 10^8$, $10^{2^2} = 10^4$, $10^{2^1} = 10^2$, $10^{2^0} = 10^1$). The choice of $2^3 = 8$ as the largest fixed-width block in `Print8` is dictated by machine word width, not an arbitrary grouping constant: $10^8 - 1 = 99{,}999{,}999$ is the largest power-of-two decimal block that fits natively inside a 32-bit unsigned register ($10^8 < 2^{32} < 10^{16}$). The exact same recurrence generalizes one level higher to $2^4 = 16$ digits (`Print16`), where a single 64-bit split by $10^8$ spawns two independent `Print8` subtrees.
+The top-level `Print` driver mirrors the exact same power-of-two progression ($`10^{2^3} = 10^8`$, $`10^{2^2} = 10^4`$, $`10^{2^1} = 10^2`$, $`10^{2^0} = 10^1`$). The choice of $`2^3 = 8`$ as the largest fixed-width block in `Print8` is dictated by machine word width, not an arbitrary grouping constant: $`10^8 - 1 = 99{,}999{,}999`$ is the largest power-of-two decimal block that fits natively inside a 32-bit unsigned register ($`10^8 \lt 2^{32} \lt 10^{16}`$). The exact same recurrence generalizes one level higher to $`2^4 = 16`$ digits (`Print16`), where a single 64-bit split by $`10^8`$ spawns two independent `Print8` subtrees.
 
 This binary tree structure provides two decisive microarchitectural advantages over serial base-10 and base-100 loops:
 
-1. **Logarithmic critical-path depth ($O(\log_2 D)$):** Because the two `Print4` subtrees inside `Print8` have zero mutual data dependencies, superscalar out-of-order cores execute both halves simultaneously. An 8-digit block completes at a dependency depth of just 2 constant splits ($10^4$, then parallel $10^2$s), compared to depth 4 for a base-100 loop and depth 8 for a base-10 loop.
-2. **Progressive operand narrowing:** A 20-digit `uint64_t` requires at most two 64-bit splits by $10^8$ (versus 10 for base-100 and 19 for base-10). Every subsequent level operates strictly on narrower 32-bit and 16-bit operands, reducing 128-bit `mul` port contention and register pressure.
+1. **Logarithmic critical-path depth** ($`O(\log_2 D)`$): Because the two `Print4` subtrees inside `Print8` have zero mutual data dependencies, superscalar out-of-order cores execute both halves simultaneously. An 8-digit block completes at a dependency depth of just 2 constant splits ($`10^4`$, then parallel $`10^2`$s), compared to depth 4 for a base-100 loop and depth 8 for a base-10 loop.
+2. **Progressive operand narrowing:** A 20-digit `uint64_t` requires at most two 64-bit splits by $`10^8`$ (versus 10 for base-100 and 19 for base-10). Every subsequent level operates strictly on narrower 32-bit and 16-bit operands, reducing 128-bit `mul` port contention and register pressure.
 
 | Strategy | 64-Bit Splits (20-Digit `u64`) | Critical Dependency Depth (8-Digit Block) | Inner Operand Width |
-| --- | --- | --- | --- |
+| :--- | :---: | :---: | :---: |
 | Serial base-10 loop | 19 | 8 | 64-bit |
 | Serial base-100 loop | 10 | 4 | 64-bit |
 | **Puff (Power-of-2 D&C)** | **2** | **2** | **32-bit / 16-bit** |
@@ -131,7 +130,7 @@ This binary tree structure provides two decisive microarchitectural advantages o
 
 ## 4. Reference Implementation (`ItoS`)
 
-The following header is a complete, dependency-free C++23 reference implementation covering unsigned integers (`uint16_t`, `uint32_t`, `uint64_t`). It compiles cleanly under `g++ -std=c++23 -O3 -Wall -Wextra` and passes differential fuzz verification against `snprintf` across 2.7 million inputs, including all binary/decimal transition bands ($2^{16}$, $10^5$, $2^{32}$, and $10^{10}$).
+The following header is a complete, dependency-free C++23 reference implementation covering unsigned integers (`uint16_t`, `uint32_t`, `uint64_t`). It compiles cleanly under `g++ -std=c++23 -O3 -Wall -Wextra` and passes differential fuzz verification against `snprintf` across 2.7 million inputs, including all binary/decimal transition bands ($`2^{16}`$, $`10^5`$, $`2^{32}`$, and $`10^{10}`$).
 
 ```cpp
 // puff_itos.hpp — Self-contained Puff unsigned ItoS reference (C++23).
@@ -289,7 +288,6 @@ char* Print(char* p, char* stop, U v) noexcept {
 }
 
 }  // namespace puff
-
 ```
 
 ### 4.1 Usage Example
@@ -298,7 +296,6 @@ char* Print(char* p, char* stop, U v) noexcept {
 char buf[32];
 char* end = puff::Print(buf, buf + sizeof(buf), 123456789u);
 // Result: buf contains "123456789", end == buf + 9
-
 ```
 
 ---
@@ -320,10 +317,9 @@ To illustrate Phase 1 concretely, Ryū computes decimal exponent bounds without 
 inline u32 log10Pow2(int e) noexcept { return (static_cast<u32>(e) * 78913u) >> 18; }
 inline u32 log10Pow5(int e) noexcept { return (static_cast<u32>(e) * 732923u) >> 20; }
 inline int pow5bits(int e)  noexcept { return static_cast<int>((static_cast<u32>(e) * 1217359u) >> 19) + 1; }
-
 ```
 
-Scaling by $5^k$ or $5^{-k}$ is performed via precomputed reciprocal multipliers rather than runtime division. For IEEE-754 binary32 (`float`), this requires a 32×64-bit multiply-shift (whereas binary64 `double` scales to a 64×128-bit `mulShift64` using two 64-bit table words):
+Scaling by $`5^k`$ or $`5^{-k}`$ is performed via precomputed reciprocal multipliers rather than runtime division. For IEEE-754 binary32 (`float`), this requires a 32×64-bit multiply-shift (whereas binary64 `double` scales to a 64×128-bit `mulShift64` using two 64-bit table words):
 
 ```cpp
 // Binary32 multiply-shift: computes floor((m * factor) / 2^shift) for shift >= 32
@@ -334,14 +330,13 @@ inline u32 mulShift32(u32 m, u64 factor, int shift) noexcept {
     const u64 sum   = (bits0 >> 32) + bits1;
     return static_cast<u32>(sum >> (shift - 32));
 }
-
 ```
 
 ### 5.2 Power-of-Two Emission and Trailing-Zero Synergy
 
 Because Phase 2 operates purely on an unsigned integer `significand`, Puff's `Print8`/`Print4`/`Print2` binary tree plugs directly into any of Ryū, Schubfach, Dragonbox, or Tejú Jaguá without altering their round-trip correctness proofs.
 
-Furthermore, power-of-two decomposition provides a direct optimization for **trailing-zero removal** in non-iterative extractors like Schubfach and Dragonbox. When emitting a 17-digit binary64 significand, the top-level $10^8$ split immediately separates the lower 8 digits (`lo8`) from the upper 1–9 digits (`hi9`):
+Furthermore, power-of-two decomposition provides a direct optimization for **trailing-zero removal** in non-iterative extractors like Schubfach and Dragonbox. When emitting a 17-digit binary64 significand, the top-level $`10^8`$ split immediately separates the lower 8 digits (`lo8`) from the upper 1–9 digits (`hi9`):
 
 * If `lo8 == 0`, eight trailing decimal zeros are eliminated in a single comparison and the entire `Print8` subtree is bypassed.
 * Otherwise, the same early-exit check cascades down the power-of-two tree (`lo4 == 0` skips four zeros; `lo2 == 0` skips two zeros), amortizing trailing-zero trimming directly into the emission splits instead of running a separate modulo-10 stripping loop.
@@ -356,7 +351,7 @@ Code review and full-width differential fuzzing of the initial implementation re
 
 ### 6.1 Omitted Five-Digit Tail in `Len32`
 
-Because $2^{16} = 65536$ is a five-digit decimal value, delegating values below $2^{16}$ to `Len16` leaves the upper tail of the five-digit bucket, $[65536, 99999]$, to `Len32`. The initial implementation proceeded directly to $10^6$, misclassifying every integer in $[2^{16}, 10^5)$ as six digits long:
+Because $`2^{16} = 65536`$ is a five-digit decimal value, delegating values below $`2^{16}`$ to `Len16` leaves the upper tail of the five-digit bucket, $`[65536, 99999]`$, to `Len32`. The initial implementation proceeded directly to $`10^6`$, misclassifying every integer in $`[2^{16}, 10^5)`$ as six digits long:
 
 ```cpp
 // Defective:
@@ -367,12 +362,11 @@ if (v < 1000000) return 6;  // Misclassifies 65536..99999 as 6 digits
 if (v < 65536)   return Len16(static_cast<u16>(v));
 if (v < 100000)  return 5;  // Explicit tail for [2^16, 10^5)
 if (v < 1000000) return 6;
-
 ```
 
 ### 6.2 Omitted Ten-Digit Tail in `Len64`
 
-An identical structural defect occurred at the 32-bit boundary: $2^{32} = 4294967296$ is a ten-digit decimal value, leaving $[2^{32}, 10^{10})$ unhandled by `Len32`. Jumping straight to $10^{11}$ misreported all inputs in $[4294967296, 9999999999]$ as 11 digits:
+An identical structural defect occurred at the 32-bit boundary: $`2^{32} = 4294967296`$ is a ten-digit decimal value, leaving $`[2^{32}, 10^{10})`$ unhandled by `Len32`. Jumping straight to $`10^{11}`$ misreported all inputs in $`[4294967296, 9999999999]`$ as 11 digits:
 
 ```cpp
 // Defective:
@@ -383,12 +377,11 @@ if (v < 100000000000ULL) return 11;  // Misclassifies 2^32..10^10 - 1 as 11 digi
 if ((v >> 32) == 0)      return Len32(static_cast<u32>(v));
 if (v < 10000000000ULL)  return 10;  // Explicit tail for [2^32, 10^10)
 if (v < 100000000000ULL) return 11;
-
 ```
 
 ### 6.3 Reinterpreted Floating-Point Exponent Return
 
-During the same audit, a helper computing a decimal-exponent ceiling via $\log_{10}(2) \approx 0.30103$ was found to apply a pointer-reinterpretation cast (`TRef`) to the `double` constant `pow_10` instead of converting the computed ceiling, silently returning the raw IEEE-754 bit pattern `0x3FD34413509F79FE`:
+During the same audit, a helper computing a decimal-exponent ceiling via $`\log_{10}(2) \approx 0.30103`$ was found to apply a pointer-reinterpretation cast (`TRef`) to the `double` constant `pow_10` instead of converting the computed ceiling, silently returning the raw IEEE-754 bit pattern `0x3FD34413509F79FE`:
 
 ```cpp
 // Defective: reinterprets the IEEE-754 bits of 0.30103 as an integer type IUD.
@@ -396,16 +389,14 @@ return *TRef<IUD>(&pow_10);
 
 // Corrected: performs an explicit numeric conversion of the computed ceiling.
 return static_cast<IUD>(ceiling);
-
 ```
 
 ### 6.4 Verification Methodology
 
-A differential test harness compares `puff::Print` against `snprintf` across exhaustive small ranges, pseudo-random full-width samples, and dense sweeps around every power-of-two and power-of-ten boundary ($2^{16}$, $10^5$, $2^{32}$, $10^{10}$, and $2^{64} - 1$). Following the fixes above, all 2,700,008 test cases pass with zero discrepancies:
+A differential test harness compares `puff::Print` against `snprintf` across exhaustive small ranges, pseudo-random full-width samples, and dense sweeps around every power-of-two and power-of-ten boundary ($`2^{16}`$, $`10^5`$, $`2^{32}`$, $`10^{10}`$, and $`2^{64} - 1`$). Following the fixes above, all 2,700,008 test cases pass with zero discrepancies:
 
 ```text
 checked=2700008 mismatches=0
-
 ```
 
 ---
@@ -419,14 +410,14 @@ Benchmarks were conducted using uniformly sampled random `uint32_t` and `uint64_
 ### 7.2 Throughput Results
 
 | Input Width | Implementation | Latency (ns/op) | Speedup vs. `snprintf` |
-| --- | --- | --- | --- |
+| :---: | :--- | :---: | :---: |
 | `u32` | `snprintf("%u")` | 45.7 | 1.00× |
 | `u32` | Naive base-10 loop | 15.4 | 2.97× |
 | `u32` | **Puff (Power-of-2 D&C + LUT)** | **9.8** | **4.65×** |
 | `u64` | `snprintf("%llu")` | 63.9 | 1.00× |
 | `u64` | **Puff (Power-of-2 D&C + LUT)** | **21.3** | **2.99×** |
 
-For `uint32_t` inputs, Puff executes in under 10 ns by eliminating 64-bit arithmetic and bisecting digits into parallel 16-bit lookups. For `uint64_t` inputs, latency is bounded by at most two 64-bit splits by $10^8$, maintaining a 3× advantage over `snprintf` by eliminating format parsing and locale dispatch.
+For `uint32_t` inputs, Puff executes in under 10 ns by eliminating 64-bit arithmetic and bisecting digits into parallel 16-bit lookups. For `uint64_t` inputs, latency is bounded by at most two 64-bit splits by $`10^8`$, maintaining a 3× advantage over `snprintf` by eliminating format parsing and locale dispatch.
 
 ### 7.3 Distribution Sensitivity and Threats to Validity
 
@@ -436,7 +427,7 @@ Uniformly sampled 64-bit integers are heavily concentrated at the top of the ran
 
 ## 8. Conclusion
 
-High-performance integer-to-string conversion is governed by critical-path arithmetic latency, operand width, and instruction-level parallelism rather than asymptotic complexity. By combining a 200-byte cache-resident digit-pair lookup table with constant-length decimal buckets and power-of-two divide-and-conquer decomposition ($8 \to 4 \to 2$ digits), Puff achieves a 3–4.6× speedup over `snprintf` in a compact, header-only C++23 implementation. Because modern shortest-round-trip floating-point algorithms—Ryū, Schubfach, Dragonbox, and Tejú Jaguá—all reduce float formatting to unsigned significand emission, Puff's power-of-two emitter serves as a unified backend with natural support for multi-digit trailing-zero elimination. Finally, the boundary defects documented in Section 6 highlight a recurring systems-engineering invariant: whenever a numeric routine delegates across a binary width boundary ($2^{16}$, $2^{32}$), the caller must explicitly cover the remainder of the decimal bucket straddled by that threshold.
+High-performance integer-to-string conversion is governed by critical-path arithmetic latency, operand width, and instruction-level parallelism rather than asymptotic complexity. By combining a 200-byte cache-resident digit-pair lookup table with constant-length decimal buckets and power-of-two divide-and-conquer decomposition ($`8 \to 4 \to 2`$ digits), Puff achieves a 3–4.6× speedup over `snprintf` in a compact, header-only C++23 implementation. Because modern shortest-round-trip floating-point algorithms—Ryū, Schubfach, Dragonbox, and Tejú Jaguá—all reduce float formatting to unsigned significand emission, Puff's power-of-two emitter serves as a unified backend with natural support for multi-digit trailing-zero elimination. Finally, the boundary defects documented in Section 6 highlight a recurring systems-engineering invariant: whenever a numeric routine delegates across a binary width boundary ($`2^{16}`$, $`2^{32}`$), the caller must explicitly cover the remainder of the decimal bucket straddled by that threshold.
 
 ---
 
