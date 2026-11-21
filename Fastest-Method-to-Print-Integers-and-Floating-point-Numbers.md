@@ -1,4 +1,4 @@
-# Fastest Method to Print Integers and Floating-point Numbers## Abstract
+## Abstract
 
 Converting binary integers and IEEE-754 floating-point values into decimal text lies on the critical path of logging, serialization, diagnostics, and text-based I/O. This paper presents **Puff**, as in the magic dragon, a collection of low-level optimizations for integer-to-string (`ItoS`) and floating-point-to-string (`FtoS`) formatting. Puff combines three complementary techniques:
 
