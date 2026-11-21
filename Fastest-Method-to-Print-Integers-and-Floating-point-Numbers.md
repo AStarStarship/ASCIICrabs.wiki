@@ -104,7 +104,7 @@ Omitting these tail intervals caused the boundary defects documented in Section 
 The core algorithmic contribution of Puff is **power-of-two divide-and-conquer decimal decomposition**. Rather than peeling a fixed linear stride of digits per iteration, Puff treats a block of $`D = 2^k`$ decimal digits as a binary tree, splitting it into two independent halves of $`2^{k-1}`$ digits by dividing by $`10^{2^{k-1}}`$:
 
 ```math
-T(2^k) = \operatorname{Split}\left(10^{2^{k-1}}\right) + 2 \cdot T\left(2^{k-1}\right), \qquad T(2^1) = \mathrm{LUT}_{100}
+T(2^k) = \mathrm{Split}\left(10^{2^{k-1}}\right) + 2 \cdot T\left(2^{k-1}\right), \qquad T(2^1) = \mathrm{LUT}_{100}
 ```
 
 Tracing the recursion down to the 2-digit lookup base case:
