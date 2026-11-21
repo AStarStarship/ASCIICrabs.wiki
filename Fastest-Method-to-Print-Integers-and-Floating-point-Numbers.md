@@ -1,90 +1,183 @@
-## Abstract
+# Fastest Method to Print Integers and Floating-point Numbers
 
-Converting binary integers and IEEE-754 floating-point values into decimal text lies on the critical path of logging, serialization, diagnostics, and text-based I/O. This paper presents **Puff**, as in the magic dragon, a collection of low-level optimizations for unsigned integer-to-string (`ItoS`) and floating-point-to-string (`FtoS`) formatting. Puff combines three complementary techniques:
+***Notice of Change 2019/10/14:*** *This article features benchmarks the [32-bit version of the Puff Algoirhm previously called the Script ItoS](https://github.com/kabuki-starship/kabuki_toolkit/blob/master/projects/script2_benchmark/script2/itos/print_itos_script1.cc), but the algorithm was replaced with a hybrid 32-bit/64-bit version, but they only differ in a few single-cycle instructions. We have a robust IoT benchmarking engine coming out soon called Kabuki Benchmark and could use some help. Also, I just discovered Ryu so Grisu is no longer kind of the hill, so hit me up if you want to [help me integrate and benchmark the updates](https://github.com/ulfjack/ryu/issues/120). Thanks.*
 
-1. a **packed 16-bit digit-pair lookup table** encoding ASCII pairs `"00"` through `"99"` in host byte order,
-2. **constant-length decimal buckets** for $`O(1)`$ output-length prediction via width-delegated threshold comparisons, and
-3. **power-of-two divide-and-conquer decomposition**, which recursively bisects decimal blocks of width $`2^k`$ by $`10^{2^{k-1}}`$ ($`8 \to 4 \to 2`$ digits) to reduce 64-bit arithmetic, narrow operand widths, and expose instruction-level parallelism.
+## Content Table
 
-The resulting dependency-free, header-only C++23 integer formatter converts a `uint32_t` in 9.8 ns and a `uint64_t` in 21.3 ns on commodity x86-64 hardware—achieving a 3–4.6× speedup over `snprintf`. For floating-point formatting, we demonstrate how Puff's power-of-two emitter serves as an algorithm-agnostic decimal backend for modern shortest-round-trip algorithms (including Ryū, Schubfach, Dragonbox, and Tejú Jaguá), with direct synergy for multi-digit trailing-zero elimination. Finally, we present a correctness post-mortem analyzing two decimal-bucket boundary defects exposed by full-width differential fuzzing and document the verified remediation.
+1. [Overview](#overview)
+   1. [State of the Art](#state-of-the-art)
+2. [Innovations](#innovations)
+   1. [Optimized Lookup Tables](#optimized-lookup-tables)
+   2. [Fast Size Search and MSD Conversion](#msd-conversion)
+   3. [Optimized Modulo](#manual-modulo-in-groups-of-8)
+3. [Puff Algorithm](#puff-algorihm)
+   1. [Benchmarks](#benchmarks)
+4. [Conclusion](#conclusion)
+   1. [Implications](#implications)
+   1. [Future Research](#future-research)
+5 [Bibliography](#bibliography)
 
----
+## License
 
-## 1. Introduction
+Copyright Cale McCollough; all rights reserved.
 
-Standard `printf`-family routines offer generality at a steep runtime cost: each invocation incurs format-string parsing, locale inspection, variadic argument dispatch, and general-purpose fallback paths. In systems software—such as structured loggers, JSON/CSV serializers, and telemetry pipelines—the input type and base-10 format are typically fixed at compile time. Under these conditions, specialized binary-to-decimal converters outperform general-purpose formatters by multiple factors.
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at <https://mozilla.org/MPL/2.0/>.
 
-Puff originated as a high-throughput unsigned integer formatter (`ItoS`) built around power-of-two divide-and-conquer decomposition and was designed to serve as the digit-emission backend for floating-point formatting (`FtoS`). Its name pays homage to *Puff the Magic Dragon*, continuing the naming lineage of Grisu [2] and Dragon4.
+This Source Code Form is also available in other licenses upon request. You can contact the copyright holder at <https://calemccollough.github.io>.
 
-This paper makes four contributions:
+## Overview
 
-* A **self-contained, drop-in C++23 reference implementation** of the Puff unsigned `ItoS` core, fuzz-verified against `snprintf` across more than 2.7 million test cases spanning 16-, 32-, and 64-bit ranges (Section 4).
-* An architectural analysis of **power-of-two divide-and-conquer decimal splitting**, demonstrating why recursive bisection across $`2^k`$-digit blocks ($`10^{2^{k-1}}`$ splits) achieves logarithmic critical-path depth and outperforms serial base-10 and base-100 loops (Section 3.3).
-* A **modern `FtoS` integration blueprint** showing how Puff's emission tree decouples cleanly from shortest-round-trip significand extraction across Ryū, Schubfach, Dragonbox, and Tejú Jaguá (Section 5).
-* A **correctness post-mortem** documenting two subtle off-by-one defects where binary width thresholds bisect decimal-length intervals, alongside a type-punning regression identified during code review (Section 6).
+This document contains a method to increase the performance of Integer-to-String Algorithm (ItoS) and floating-point-to-string Algorithm (FtoS) conversion using three methods that combine to create the Puff algorithm, simultaneously the world's fast ItoS and an incrementally faster version of the Grisu FtoS. Grisu is the world's fastest FtoS that replaced the Dragon4 algorithm. Grisu is a cartoon dragon, so Puff, as in Puff the Magic Dragon, is an appropriate name an improved version of Grisu[A].
 
----
+The primary performance boost from Puff comes from performing manual modulo to avoid "throwing the baby out with the bathwater", and grouping decimals into groups of 8 in order to avoid half the division instructions of the hardware modulo method and one less division instruction from applying the manual modulo to the unrolled modulo 100 loop. Additional optimizations that more so affect the conversion of small integers include a faster printing the Most Significant Decimal (MSD) using bit shifting to find the power of 10. One pleasant side effect of the converting 8 decimals at a time is that the same algorithm can then be used to convert both 32-bit and 64-bit integers with a single C++ templated function, and we get an extra optimization through packing and cache aligning the Lookup Tables for both the ItoS and FtoS that also allows us to use a single templated C++ function with Flywheel Design Pattern to print any sized IEEE 754 floating-point number in ASCII/UTF-8, UTF-16, or UTF-32.
 
-## 2. Background and Related Work
+This algorithm is an open-source research-paper-driven innovation, meaning that the algorithm did not exist when the article was created and was actually created through a wiki. From time to time the wiki may get updated until there is no possible way to optimize the innovation so please check back updates to [https://github.com/kabuki-starship/kabuki-toolkit/wiki/Fastest-Way-to-Print-Integers-and-Floating-point-Numbers](https://github.com/kabuki-starship/kabuki-toolkit/wiki/Fastest-Way-to-Print-Integers-and-Floating-point-Numbers) and please submit any errors to [Cale McCollough](http://calemccollough.github.io/) at [cale.mccollough@gmail.com](mailto:cale.mccollough@gmail.com).
 
-### 2.1 Integer-to-String Conversion
+### State of the Art
 
-Popularized by Alexandrescu [3], the classic fast `ItoS` optimization replaces single-digit extraction with a base-100 loop backed by a 200-byte lookup table:
+In order to print floating-point numbers, you must also print integers. The fastest method to print floating-point numbers is the Grisu2 algorithm, and the algorithm works faster by printing two integers at a time.
 
-```cpp
-while (value >= 100) {
-    const uint16_t pair = kDigits00To99[value % 100];
-    value /= 100;
-    write_pair(cursor, pair);  // 2-byte store via std::memcpy
-}
-if (value >= 10) write_pair(cursor, kDigits00To99[value]);
-else             write_digit(cursor, value);
-```
+#### Printing Integers
 
-Modern optimizing compilers lower division by a compile-time constant (`value / 100`) into a reciprocal multiply-and-shift sequence rather than emitting a slow hardware `div` instruction [1]. Even so, a base-100 loop remains bottlenecked by a **serial loop-carried dependency chain**: each iteration requires the previous 64-bit quotient before the next multiply-shift can begin. For a 20-digit `uint64_t`, this forms a linear chain of up to 10 dependent 64-bit reciprocal multiplications.
+The fastest way to convert from an integer to a string (ItoS) is using modulo 100 arithmetic and a lookup table string of ASCII bytes for numbers 00 through 99.
 
-Contemporary ultra-fast `ItoS` algorithms break this bottleneck along two distinct axes:
-
-* **Divide-and-conquer decimal splitting** (Puff; AppNexus): recursively partitions the integer by powers of $`10^{2^k}`$ into independent sub-blocks, collapsing the critical dependency chain from linear to logarithmic depth while narrowing operands from 64-bit to 32-bit and 16-bit registers.
-* **Branch-specialized fixed-point fractional scaling** (Anhalt's `jeaiii` algorithm, formalized by Jeon [7]): maps each length bucket into a fixed-point fraction $`y \approx n \cdot 2^D / 10^k`$ and extracts two digits per multiplication by 100 from the upper bits. While `jeaiii` achieves minimal scalar latency when hot in instruction cache, its fully unrolled per-length code paths carry a substantially larger instruction-cache footprint than Puff's compact recursive primitives.
-
-### 2.2 Floating-Point-to-String Conversion
-
-Fast shortest-round-trip `FtoS` conversion has evolved rapidly over the past decade:
-
-* **Grisu2 / Grisu3** (Loitsch, 2010 [2]) introduced cached powers of ten and 64-bit DIY floating-point arithmetic to format roughly 99.5% of inputs rapidly, falling back to Dragon4's arbitrary-precision arithmetic on boundary cases.
-* **Ryū** (Adams, 2018 [4]) eliminated the fallback entirely while simplifying the correctness proof, using fixed-width integer multiply-and-shift scaling against a lookup table of $`5^k`$ factors and an iterative loop to strip trailing decimal zeros.
-* **Schubfach** (Giulietti, 2018–2021 [5]) applied the pigeonhole principle to compute the shortest significand directly without Ryū's iterative interval-narrowing loop, achieving adoption in OpenJDK.
-* **Dragonbox** (Jeon, 2020 [6]) combined Schubfach's direct interval analysis with fast modular-inverse divisibility checks for powers of ten, becoming the default engine in `{fmt}` and modern C++ formatting libraries.
-* **Tejú Jaguá** (Neri, 2024 [8]) further streamlines binary-to-decimal significand extraction using compact integer arithmetic, targeting standard library implementations such as GCC's `libstdc++`.
-
-Crucially, all four post-Grisu algorithms share an identical two-stage structure: a **significand-extraction phase** that produces an exact unsigned integer significand and base-10 exponent, followed by an **integer digit-emission phase**. Puff targets this second stage directly.
-
----
-
-## 3. Puff Architecture and Optimizations
-
-### 3.1 Packed 16-Bit Digit Lookup Table
-
-Puff encodes the 100 two-digit ASCII strings `"00"` through `"99"` as an array of 100 `uint16_t` words rather than 200 individual `char` elements. Entries are pre-ordered for the target architecture's endianness so that a 2-byte `std::memcpy` emits both ASCII bytes in display order in a single store instruction. On little-endian hosts, `"05"` is stored as `0x3530` (placing `'0'` at byte offset 0 and `'5'` at byte offset 1); on big-endian hosts, it is stored as `0x3035`. At 200 bytes, the table fits within four 64-byte L1 data cache lines.
-
-Endianness handling is isolated to the table definition:
-
-```cpp
-inline constexpr u16 kDigits00To99[100] = {
-#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
-    0x3030, 0x3031, /* "00", "01", ... */
-#else
-    0x3030, 0x3130, /* "00", "01", ... */
-#endif
+```C++
+static const char kDigits0To99[200] = {
+    "00010203040506070809"
+    "10111213141516171819"
+    "20212223242526272829"
+    "30313233343536373839"
+    "40414243444546474849"
+    "50515253545556575859"
+    "60616263646566676869"
+    "70717273747576777879"
+    "80818283848586878889"
+    "90919293949596979899"
 };
 ```
 
-### 3.2 Constant-Length Decimal Buckets and Branchless Trade-Offs
+Conceptually we only deal with the unsigned case because signed is just a special case that adds a single ASCII '-' character. We first start by finding the string length using a binary search pattern with base 10 numbers.
+
+```C++
+inline int StringLength(uint32_t value) {
+  if (value < 10) return 1;
+  if (value < 100) return 2;
+  if (value < 1000) return 3;
+  if (value < 10000) return 4;
+  if (value < 100000) return 5;
+  if (value < 1000000) return 6;
+  if (value < 10000000) return 7;
+  if (value < 100000000) return 8;
+  if (value < 1000000000) return 9;
+  if (value < 10000000000) return 10;
+  if (value < 100000000000) return 11;
+  return 12;
+}
+```
+
+The algorithm then follows by a loop that performs modulo 100 arithmetic and another that follows to take care of the remaining value.
+
+```C++
+enum { kSize = 16 };
+char buffer[kSize];
+char* cursor = buffer + size - 1;
+
+while(value>=100) {
+   int hundreds = value % 100;
+   value /= 100;
+   // Please note we're printing backwards hence - 1.
+   *(uint16_t*)(cursor - 1) = kDigits0To99[hundreds];
+   c -= 2;
+}
+while(value > 0) {
+  *cursor-- = '0' + (value % 10);
+  value /= 10;
+}
+```
+
+### Printing Floating-point Numbers
+
+The fastest algorithm to print floating-point numbers is the Grisu2 algorithm outlined in the research paper Printing Floating-point Numbers Quickly and Accurately by Florian Loitsch which can be found at:
+
+* [https://www.cs.tufts.edu/~nr/cs257/archive/florian-loitsch/printf.pdf](https://www.cs.tufts.edu/~nr/cs257/archive/florian-loitsch/printf.pdf)
+
+It is very complicated math and it is not needed to repeat that work of art, but the Puff ItoS is easily applied to the Grisu2 algorithm:
+
+```C++
+struct diy_fp {
+  uint64_t f;
+  int32_t e;
+};
+
+void digit_gen(diy_fp Mp, diy_fp delta, char* buffer, int* len, int* K) {
+  uint32_t div;
+  int32_t d, kappa;
+  diy_fp one;
+  one.f = ((uint64_t)1) << -Mp.e;
+  one.e = Mp.e;
+  uint32_t p1 = (uint32_t)(Mp.f >> -one.e);
+  uint64_t p2 = Mp.f & (one.f - 1);
+  *len = 0;
+  kappa = 10;
+  div = 1000000000;
+  while (kappa > 0) {
+    d = p1 / div;
+    if (d || *len) buffer[(*len)++] = '0' + d;
+    p1 %= div;
+    div /= 10;
+    kappa--;
+    if ((((uint64_t)p1) << -one.e) + p2 <= delta.f) {
+      *K += kappa;
+      return;
+    }
+  }
+  do {
+    p2 *= 10;
+    d = (uint32_t)(p2 >> -one.e);
+    if (d || *len) buffer[(*len)++] = '0' + d;
+    p2 &= one.f - 1;
+    kappa--;
+    delta.f *= 10;
+  } while (p2 > delta.f);
+  *K += kappa;
+}
+```
+
+## Prior Art Improvements
+
+Puff innovates over the prior art by making a single C++ templated class that can print UTF-8, UTF-16, and UTF-32 using three optimizations: Optimized Lookup Tables for printing both integers and floating-point numbers, faster conversion of the Most Significant Decimal, and optimized Modulo 100 arithmetic.
+
+### Optimized Lookup Table
+
+x86 CPUs allow for unaligned memory access but it's slow for older CPUs and other CPUs, such as ARM Cortex-M0, do not allow for unaligned memory access. C++ does not guarantee word-alignment of static const strings. An easy solution is to convert the digits 00 through 99 into 16-bit types for 00, 01, .., 99. This consequentially makes the code easier to read and lets the compiler do the bit shift right/left optimization to multiply/divide by 2.
+
+### LUT layout
+
+### Big-endian Aligned Lookup Table
+
+```C++
+static const uint16_t kDigits00To99[100] = {
+    0x3030, 0x3031, 0x3032, 0x3033, 0x3034, 0x3035, 0x3036, 0x3037, 0x3038,
+    0x3039, 0x3130, 0x3131, 0x3132, 0x3133, 0x3134, 0x3135, 0x3136, 0x3137,
+    0x3138, 0x3139, 0x3230, 0x3231, 0x3232, 0x3233, 0x3234, 0x3235, 0x3236,
+    0x3237, 0x3238, 0x3239, 0x3330, 0x3331, 0x3332, 0x3333, 0x3334, 0x3335,
+    0x3336, 0x3337, 0x3338, 0x3339, 0x3430, 0x3431, 0x3432, 0x3433, 0x3434,
+    0x3435, 0x3436, 0x3437, 0x3438, 0x3439, 0x3530, 0x3531, 0x3532, 0x3533,
+    0x3534, 0x3535, 0x3536, 0x3537, 0x3538, 0x3539, 0x3630, 0x3631, 0x3632,
+    0x3633, 0x3634, 0x3635, 0x3636, 0x3637, 0x3638, 0x3639, 0x3730, 0x3731,
+    0x3732, 0x3733, 0x3734, 0x3735, 0x3736, 0x3737, 0x3738, 0x3739, 0x3830,
+    0x3831, 0x3832, 0x3833, 0x3834, 0x3835, 0x3836, 0x3837, 0x3838, 0x3839,
+    0x3930, 0x3931, 0x3932, 0x3933, 0x3934, 0x3935, 0x3936, 0x3937, 0x3938,
+    0x3939 };
+```
+
+### Fast Size Search and MSD Conversion
+
+To optimize the search for the size we must calculate the min and max values of the corresponding string lengths and bit widths. Below is a table of 2^N of the ranges where the string length differs by one and where N is an integer in the range [1, 32]. For grouping purposes, there is no length 0 through 1 group so groups start at length 1-2, 2-3,..., 9-10 for a total of 10 groups.
 
 ***ItoS Bit Ranges***
 
-The maximum value for each power of 2 is calculated using the formula `2^N-1`. The table lists values up to 64-bits but only 32-bits are used for the Puff Algorithm.
+The maximum value for each power of 2 was calculated using the formula `2^N-1`. The table lists values up to 64-bits but only 32-bits are used for the Puff Algorithm.
 
 | #Bits | Max | #Bits | Max | #Bits | #Bits | Max |
 |:-----:|:---:|:-----:|:---:|:-----:|:-----:|:---:|
@@ -121,367 +214,1075 @@ The maximum value for each power of 2 is calculated using the formula `2^N-1`. T
 | 31 | 2.15E+09 | 63 | 9.22E+18 | 95 | 3.96E+28 | 127 | **1.70E+38** |
 | 32 | 4.29E+09 | 64 | **1.84E+19** | 96 | 7.92E+28 | 128 | 3.40E+38 |
 
-To write digits directly into their final buffer offsets without a reversal pass—and to perform upfront bounds validation—Puff predicts the exact decimal length via nested threshold comparisons. To shorten comparison chains for smaller values, wider routines delegate to narrower ones: `Len32` delegates values below $`2^{16}`$ to `Len16`, and `Len64` delegates values below $`2^{32}`$ to `Len32`.
+*Please note, the table only shows 3 rows, I'll update that ASAP (2019/10/24)*
 
-Because no positive power of two equals a power of ten, every binary delegation threshold bisects a decimal-length bucket. The delegating routine must therefore include an explicit check for the upper tail of the straddled bucket:
+One very important observation is that most of the string lengths are clustered into groups of 3 or 4. Another observation is that on the edge cases where the length changes by one decimal, the MSD of that value will always be a 1. We can use this property to more quickly convert the MSD when you are searching for the converted number string length.
 
-```cpp
-inline int Len32(u32 v) noexcept {
-    if (v < 65536)   return Len16(static_cast<u16>(v));  // [0, 2^16)
-    if (v < 100000)  return 5;                           // [2^16, 10^5)
-    if (v < 1000000) return 6;
-    // ...
+### Partitioning
+
+In order to convert the integer, you need to search for the length. Numbers length 1 and 2 may quickly be converted without any division. For these numbers, the overhead of the function call is a much higher ratio so it really speeds up the algorithm to have those lengths be the fastest paths. For large numbers with lots of division instructions, it doesn't matter if there is an extra nested if statement so the largest numbers need to be the highest nested level. For these reasons sizes where searched for in groups of 3 digits in the root, 3 digits in the first nested if level, and 2 digits in the next level for lengths 7 and 8 and two more digits in the last nested level (@note this will change to groups of 3, 3 and 4.
+
+### Converting 8 or Less Decimals at a Time
+
+There are two fast MSD conversion techniques used in the Puff ItoS Algorithm. The first MSD conversion occurs when the MSD of the bit ranges from Section 2.3.a is a 1. This process is further optimized by choosing the path with the smallest range as the nested if statement.
+
+The second conversion optimization is to convert the values in pairs of 4 or less and to use 16-bit division, multiplication, and subtraction rather than slot 32-bit modulo and division. Conversion of groups of 4 digits starts by dividing the four decimal pair by 100 to calculate the two MSD. This value is then multiplied by 100 and subtracted from the original value to make the 2 least significant digits. To split the number into groups of four the same manual modulo math is used by dividing the number by 10,000 then performing the manual modulo 100 on both groups.
+
+Dividing into pairs of four allows for about 1/3 of the division instructions to be skipped. The algorithm works fastest for numbers with 8 digits and works flawlessly with any number of bits. For strings length 5 this is an edge case where the same number of division instructions are used in as are used in the Mod100 Algorithm.
+
+```C++
+template <typename Char = char>
+inline Char* Print8Decimals(Char* cursor, uint32_t value_ui4,
+                            const uint16_t* lut) {
+  PRINT("\n    Printing 8 decimals:"); // Example value is 12345678
+  PRINT(value_ui4);
+  uint16_t pow_10_ui2 = 10000, digits6and5 = (uint16_t)(value_ui4 / pow_10_ui2),
+           digits2and1 = value_ui4 - pow_10_ui2 * digits6and5;
+  pow_10_ui2 = 100;
+  uint16_t digits8and7 = digits6and5 / pow_10_ui2,
+           digits4and3 = digits2and1 / pow_10_ui2;
+  digits6and5 -= pow_10_ui2 * digits8and7;
+  digits2and1 -= pow_10_ui2 * digits4and3;
+  PrintCharPair(cursor, lut[digits8and7]);
+  auto increment = 2;
+  cursor += increment;
+  PrintCharPair(cursor, lut[digits6and5]);
+  cursor += increment;
+  PrintCharPair(cursor, lut[digits4and3]);
+  cursor += increment;
+  PrintCharPair(cursor, lut[digits2and1]);
+  PRINT_PRINTED; //< This is a macro defined below.
+    return cursor + increment;
 }
 ```
 
-Omitting these tail intervals caused the boundary defects documented in Section 6.
+Lets contrast that with an unrolled modulo 100 loop and count the division and modulo instructions.
 
-**Architectural Trade-Off:** Nested threshold comparisons execute with minimal latency when input magnitudes are skewed or clustered (the common case for counters, HTTP status codes, and timestamps), because hardware branch predictors lock onto the dominant bucket. Conversely, on workloads with uniformly random *digit lengths* (log-uniform distributions), branch mispredictions can add 10–15 cycles. In those regimes, a well-known branchless alternative computes a base-2 log approximation via `std::bit_width` (lowering to `lzcnt`/`bsr` on x86-64), maps it through a small table of powers of ten using $`\lfloor \text{bit\_width}(v) \cdot \log_{10}(2) \rfloor`$, and corrects the estimate with a single branchless comparison (`approx + (v >= kPow10[approx])`). Puff retains nested comparisons for portability and zero table overhead on skewed workloads, while keeping `Len` cleanly isolated so callers can swap in a `bit_width`-based estimator when targeting log-uniform inputs.
+```C++
+uint32_t value = 12345678;
+char buffer[9];
+uint16_t* buffer_ui2 = reinterpret_cast<uint16_t*>(buffer);
 
-### 3.3 Power-of-Two Divide-and-Conquer Decomposition
-
-The core algorithmic contribution of Puff is **power-of-two divide-and-conquer decimal decomposition**. Rather than peeling a fixed linear stride of digits per iteration, Puff treats a block of $`D = 2^k`$ decimal digits as a binary tree, splitting it into two independent halves of $`2^{k-1}`$ digits by dividing by $`10^{2^{k-1}}`$:
-
-```math
-T(2^k) = \mathrm{Split}\left(10^{2^{k-1}}\right) + 2 \cdot T\left(2^{k-1}\right), \qquad T(2^1) = \mathrm{LUT}_{100}
+buffer_ui2[6] = kDigits00To99[value % 100];
+value /= 100;
+buffer_ui2[4] = kDigits00To99[value % 100];
+value /= 100;
+buffer_ui2[2] = kDigits00To99[value % 100];
+buffer_ui2[0] = kDigits00To99[value / 100];
+buffer[8] = 0;
 ```
 
-Tracing the recursion down to the 2-digit lookup base case:
+The first thing to notice is that the final converted decimal pair does not require a modulo. The unrolled modulo loop can count is 3 modulo instructions and 3 divisions. In the Puff ItoS algorithm, we count a grand total of 3, yes count them 3, division instructions. We essentially are only performing the three modulo instructions. Now lets contrast this to not using the groupings of 8:
 
-* **8 digits** ($`2^3`$, `Print8`): Divides a 32-bit block by $`10^{2^2} = 10^4`$, yielding two independent 16-bit halves (`hi` and `lo`) of $`2^2 = 4`$ digits each.
-* **4 digits** ($`2^2`$, `Print4`): Divides each 16-bit half by $`10^{2^1} = 10^2`$, yielding two independent 2-digit pairs (`hi` and `lo`).
-* **2 digits** ($`2^1`$, `Print2`): Resolves each 2-digit pair in $`O(1)`$ via `kDigits00To99`.
+```C++
+char buffer[9];
+uint16_t* buffer_ui2 = reinterpret_cast<uint16_t*>(buffer);
+uint32_t value = 12345678,
+  msds; //< Most significant decimals.
+buffer_ui2[6] = kDigits00To99[digits];
+hundreds = value / 100;
+msds = value - 100 * hundreds;
+digits = value - msds;
+value -= msds;
+buffer_ui2[4] = kDigits00To99[digits];
+buffer_ui2[6] = kDigits00To99[digits];
+hundreds = value / 100;
+msds = value - 100 * hundreds;
+digits = value - msds;
+value -= msds;
+buffer_ui2[2] = kDigits00To99[digits];
+buffer_ui2[0] = kDigits00To99[value / 100];
+```
 
-The top-level `Print` driver mirrors the exact same power-of-two progression ($`10^{2^3} = 10^8`$, $`10^{2^2} = 10^4`$, $`10^{2^1} = 10^2`$, $`10^{2^0} = 10^1`$). The choice of $`2^3 = 8`$ as the largest fixed-width block in `Print8` is dictated by machine word width, not an arbitrary grouping constant: $`10^8 - 1 = 99{,}999{,}999`$ is the largest power-of-two decimal block that fits natively inside a 32-bit unsigned register ($`10^8 \lt 2^{32} \lt 10^{16}`$). The exact same recurrence generalizes one level higher to $`2^4 = 16`$ digits (`Print16`), where a single 64-bit split by $`10^8`$ spawns two independent `Print8` subtrees.
+One can easily count up the number of division instructions and sure enough, there are four division instructions compared to the 3 division instructions in the Puff algorithm.
 
-This binary tree structure provides two decisive microarchitectural advantages over serial base-10 and base-100 loops:
+### Manual Modulo 10 Logic
 
-1. **Logarithmic critical-path depth** ($`O(\log_2 D)`$): Because the two `Print4` subtrees inside `Print8` have zero mutual data dependencies, superscalar out-of-order cores execute both halves simultaneously. An 8-digit block completes at a dependency depth of just 2 constant splits ($`10^4`$, then parallel $`10^2`$s), compared to depth 4 for a base-100 loop and depth 8 for a base-10 loop.
-2. **Progressive operand narrowing:** A 20-digit `uint64_t` requires at most two 64-bit splits by $`10^8`$ (versus 10 for base-100 and 19 for base-10). Every subsequent level operates strictly on narrower 32-bit and 16-bit operands, reducing 128-bit `mul` port contention and register pressure.
+In order to eliminate the kDigits00To99 LUT, all one must do is perform manual modulo 10 on the two-digit values.
 
-| Strategy | 64-Bit Splits (20-Digit `u64`) | Critical Dependency Depth (8-Digit Block) | Inner Operand Width |
-| :--- | :---: | :---: | :---: |
-| Serial base-10 loop | 19 | 8 | 64-bit |
-| Serial base-100 loop | 10 | 4 | 64-bit |
-| **Puff (Power-of-2 D&C)** | **2** | **2** | **32-bit / 16-bit** |
+```C++
+template<typename Char>
+inline Char* PrintTwoDigits (Char* cursor, uint16_t value) {
+  Char msd = ((Char)value) / 10,
+       lsd = ((Char)value) - msd * 10;
+  *cursor++ = '0' + msd;
+  *cursor++ = '0' + lsd;
+  return cursor;  
+}
+```
 
 ---
 
-## 4. Reference Implementation (`ItoS`)
+## Puff Algorithm
 
-The following header is a complete, dependency-free C++23 reference implementation covering unsigned integers (`uint16_t`, `uint32_t`, `uint64_t`). It compiles cleanly under `g++ -std=c++23 -O3 -Wall -Wextra` and passes differential fuzz verification against `snprintf` across 2.7 million inputs, including all binary/decimal transition bands ($`2^{16}`$, $`10^5`$, $`2^{32}`$, and $`10^{10}`$).
+Below is the Puff ItoS Algorithm with the debug information included so you can watch the algorithm at work. The algorithm is not presented in header-only format because it contains static data that would get duplicated in an executable if compiled into a precompiled library. The file organization is engineered for rapid compilation by hiding through the use of a C Application Binary Interface (ABI) with hidden C++ template implementation. This provides faster compilation time than the C equivalent while providing an easier to understand algorithm.
 
-```cpp
-// puff_itos.hpp — Self-contained Puff unsigned ItoS reference (C++23).
-#pragma once
+There is a compelling argument for the use of C++ over C for this circumstance. The algorithm below combines all of the code needed both print and scan integers and floating-point numbers in one algorithm. The use of goto statements is also a Flywheel Design Pattern because it reuses the same section of code.
 
-#include <concepts>
-#include <cstddef>
+```C++
+/* Kabuki Toolkit @version 0.x
+@link    https://github.com/kabuki-starship/kabuki-toolkit.git
+@file    $kabuki-toolkit/kabuki/crabs/tbinary.h
+@author  Cale McCollough <cale.mccollough@gmail.com>
+@license Copyright (C) 2018 Cale McCollough <calemccollough.github.io>;
+All right reserved (R). Licensed under the Apache License, Version 2.0 (the
+"License"); you may not use this file except in compliance with the License.
+You may obtain a copy of the License at www.apache.org/licenses/LICENSE-2.0.
+Unless required by applicable law or agreed to in writing, software distributed
+under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+CONDITIONS OF ANY KIND, either express or implied. See the License for the
+specific language governing permissions and limitations under the License. */
+
 #include <cstdint>
+
+#define SEAM 1
+#if SEAM == 0
+#include <cstdint>
+#include <cstdio>
+#include <cstdargs>
 #include <cstring>
 
-namespace puff {
+namespace _ {
 
-using u8  = std::uint8_t;
-using u16 = std::uint16_t;
-using u32 = std::uint32_t;
-using u64 = std::uint64_t;
+template <typename Char>
+void PrintString(const Char* string) {
+  ASSERT(string);
+  Char c = *string;
+  while (c) {
+    Print(c);
+    c = *(++string);
+  }
+}
 
-// ASCII digit pairs "00".."99" packed into 16-bit words in memory-display order.
-inline constexpr u16 kDigits00To99[100] = {
-#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
-    0x3030,0x3031,0x3032,0x3033,0x3034,0x3035,0x3036,0x3037,0x3038,0x3039,
-    0x3130,0x3131,0x3132,0x3133,0x3134,0x3135,0x3136,0x3137,0x3138,0x3139,
-    0x3230,0x3231,0x3232,0x3233,0x3234,0x3235,0x3236,0x3237,0x3238,0x3239,
-    0x3330,0x3331,0x3332,0x3333,0x3334,0x3335,0x3336,0x3337,0x3338,0x3339,
-    0x3430,0x3431,0x3432,0x3433,0x3434,0x3435,0x3436,0x3437,0x3438,0x3439,
-    0x3530,0x3531,0x3532,0x3533,0x3534,0x3535,0x3536,0x3537,0x3538,0x3539,
-    0x3630,0x3631,0x3632,0x3633,0x3634,0x3635,0x3636,0x3637,0x3638,0x3639,
-    0x3730,0x3731,0x3732,0x3733,0x3734,0x3735,0x3736,0x3737,0x3738,0x3739,
-    0x3830,0x3831,0x3832,0x3833,0x3834,0x3835,0x3836,0x3837,0x3838,0x3839,
-    0x3930,0x3931,0x3932,0x3933,0x3934,0x3935,0x3936,0x3937,0x3938,0x3939
+template <typename Char>
+intptr_t PrintAndCount(const Char* string) {
+  ASSERT(string);
+  int print_count = 0;
+  Char c = *string;
+  while (c) {
+    Print(c);
+    ++print_count;
+    c = *(++string);
+  }
+  return print_count;
+}
+
+template <typename Char>
+Char* PuffItoSBegin(Char* cursor = nullptr) {
+  static Char* buffer_begin = 0;
+  if (cursor) {
+    buffer_begin = cursor;
+    return cursor;
+  }
+  return buffer_begin;
+}
+
+template <typename Char>
+void PrintPrinted(Char* cursor) {
+  Print("\n    Printed \"");
+  intptr_t print_count = PrintAndCount<Char>(PuffItoSBegin<Char>());
+  Print(':');
+  Print(print_count);
+}
+
+inline void Print (char c) {
+  putchar (c);
+}
+
+inline void Print (const char* string) {
+  printf (string);
+}
+
+#define PRINT(item) Print(item)
+#define PRINTF(format, ...) printf(format, __VA_ARGS__)
+#define PRINT_PRINTED PrintPrinted<Char>(PuffItoSBegin<Char>())
+#define BEGIN_ITOS_ALGORITHM                                          \
+  static const char* ui_format = sizeof(UI) == 8 ? FORMAT_UI8 : "%u"; \
+  PuffItoSBegin<Char>(cursor);                                        \
+  for (int32_t i = 0; i < 10; ++i) *(cursor + i) = 'x';               \
+  *(cursor + 21) = 0;                                                 \
+  enum { kSize = 256 };                                               \
+  char buffer[kSize];                                                 \
+  sprintf_s(buffer, kSize, ui_format, value);                         \
+  printf(" Expecting %s:%i ", buffer, StringLength<Char>(buffer))
 #else
-    0x3030,0x3130,0x3230,0x3330,0x3430,0x3530,0x3630,0x3730,0x3830,0x3930,
-    0x3031,0x3131,0x3231,0x3331,0x3431,0x3531,0x3631,0x3731,0x3831,0x3931,
-    0x3032,0x3132,0x3232,0x3332,0x3432,0x3532,0x3632,0x3732,0x3832,0x3932,
-    0x3033,0x3133,0x3233,0x3333,0x3433,0x3533,0x3633,0x3733,0x3833,0x3933,
-    0x3034,0x3134,0x3234,0x3334,0x3434,0x3534,0x3634,0x3734,0x3834,0x3934,
-    0x3035,0x3135,0x3235,0x3335,0x3435,0x3535,0x3635,0x3735,0x3835,0x3935,
-    0x3036,0x3136,0x3236,0x3336,0x3436,0x3536,0x3636,0x3736,0x3836,0x3936,
-    0x3037,0x3137,0x3237,0x3337,0x3437,0x3537,0x3637,0x3737,0x3837,0x3937,
-    0x3038,0x3138,0x3238,0x3338,0x3438,0x3538,0x3638,0x3738,0x3838,0x3938,
-    0x3039,0x3139,0x3239,0x3339,0x3439,0x3539,0x3639,0x3739,0x3839,0x3939
+#define PRINT(item)
+#define PRINTF(x, ...)
+#define PRINT_PRINTED ;
+#define BEGIN_ITOS_ALGORITHM
 #endif
-};
 
-// Base case (2^1 digits): emits two decimal digits for v in [0, 99] in one 16-bit store.
-inline char* Print2(char* p, u16 v) noexcept {
-    const u16 pair = kDigits00To99[v];
-    std::memcpy(p, &pair, sizeof(pair));
-    return p + 2;
+namespace _ {
+
+/* Prints two chars to the console.
+@warning This function DOES NOT do any error checking! */
+template <typename Char = char>
+inline Char* PrintNil(Char* cursor) {
+  *cursor = 0;
+  return cursor;
 }
 
-// Level 2^2 (4 digits): bisects by 10^2 into two independent Print2 calls.
-inline char* Print4(char* p, u16 v) noexcept {
-    const u16 hi = static_cast<u16>(v / 100);
-    const u16 lo = static_cast<u16>(v - hi * 100);
-    Print2(p, hi);
-    Print2(p + 2, lo);
-    return p + 4;
+/* Prints a two decimals to the buffer.
+If the SEAM == SEAM_0_0_0 (1), then this function will print debug data.
+@warning This function DOES NOT do any error checking! */
+template <typename Char = char>
+inline Char* Print2Decimals(Char* buffer, uint16_t decimal_pair) {
+  enum { kSizeBits = sizeof(Char) * 8 };
+  buffer[0] = (Char)(decimal_pair >> 8);
+  char c = (char)decimal_pair;
+  buffer[1] = (Char)(c);
+  PRINT_PRINTED;
+  return buffer;
 }
 
-// Level 2^3 (8 digits): bisects a 32-bit block by 10^4 into two independent Print4 calls.
-inline char* Print8(char* p, u32 v) noexcept {
-    const u16 hi = static_cast<u16>(v / 10000);
-    const u16 lo = static_cast<u16>(v - static_cast<u32>(hi) * 10000);
-    Print4(p, hi);
-    Print4(p + 4, lo);
-    return p + 8;
+inline char* PrintCharPair(char* buffer, uint16_t value) {
+#if ALIGN_MEMORY
+  buffer[0] = (char)(value >> 8);
+  buffer[1] = (char)(value);
+#else
+  *((uint16_t*)buffer) = value;
+#endif
+  using Char = char;
+  PRINT_PRINTED;
+  return buffer;
 }
 
-inline int Len16(u16 v) noexcept {
-    if (v < 10)    return 1;
-    if (v < 100)   return 2;
-    if (v < 1000)  return 3;
-    if (v < 10000) return 4;
-    return 5;
+inline char16_t* PrintCharPair(char16_t* cursor, uint16_t decimal_pair) {
+  return Print2Decimals<char16_t>(cursor, decimal_pair);
 }
 
-inline int Len32(u32 v) noexcept {
-    if (v < 65536)      return Len16(static_cast<u16>(v));  // [0, 2^16)
-    if (v < 100000)     return 5;                           // [2^16, 10^5)
-    if (v < 1000000)    return 6;
-    if (v < 10000000)   return 7;
-    if (v < 100000000)  return 8;
-    if (v < 1000000000) return 9;
-    return 10;
+inline char32_t* PrintCharPair(char32_t* cursor, uint16_t decimal_pair) {
+  return Print2Decimals<char32_t>(cursor, decimal_pair);
 }
 
-inline int Len64(u64 v) noexcept {
-    if (v < 4294967296ULL)           return Len32(static_cast<u32>(v));  // [0, 2^32)
-    if (v < 10000000000ULL)          return 10;                          // [2^32, 10^10)
-    if (v < 100000000000ULL)         return 11;
-    if (v < 1000000000000ULL)        return 12;
-    if (v < 10000000000000ULL)       return 13;
-    if (v < 100000000000000ULL)      return 14;
-    if (v < 1000000000000000ULL)     return 15;
-    if (v < 10000000000000000ULL)    return 16;
-    if (v < 100000000000000000ULL)   return 17;
-    if (v < 1000000000000000000ULL)  return 18;
-    if (v < 10000000000000000000ULL) return 19;
-    return 20;
+template <typename Char = char>
+inline Char* Print8Decimals(Char* cursor, uint32_t value_ui4,
+                            const uint16_t* lut);
+
+template <typename Char = char>
+inline void Print8or16Decimals(Char* cursor, uint32_t lsd, const uint16_t* lut,
+                               uint32_t middle_sd, uint32_t delta) {
+  if (delta == 8) {
+    PRINTF("\n    Printing less than 15 decimals:");
+    Print8Decimals<Char>(cursor, lsd, lut);
+  } else {
+    PRINTF("\n    Printing more than 16 decimals:");
+    Print8Decimals<Char>(cursor, middle_sd, lut);
+    Print8Decimals<Char>(cursor + 8, lsd, lut);
+  }
 }
 
-// Width-agnostic dispatcher preventing overload ambiguity between unsigned long
-// and unsigned long long across LP64 and LLP64 platforms.
-template <std::unsigned_integral U>
-inline int Len(U v) noexcept {
-    if constexpr (sizeof(U) <= 2)      return Len16(static_cast<u16>(v));
-    else if constexpr (sizeof(U) <= 4) return Len32(static_cast<u32>(v));
-    else                               return Len64(static_cast<u64>(v));
-}
+/* Utility function for casting templated 32-bit UI. */
+inline uint32_t ValueUI4(uint32_t value) { return value; }
 
-// Formats unsigned v into [p, stop). Returns a pointer to the terminating NUL,
-// or nullptr if the buffer lacks capacity for all digits plus the NUL terminator.
-template <std::unsigned_integral U>
-char* Print(char* p, char* stop, U v) noexcept {
-    const int len = Len(v);
-    if (stop <= p || static_cast<std::size_t>(stop - p) < static_cast<std::size_t>(len) + 1) {
-        return nullptr;
-    }
+/* Utility function for casting templated 32-bit UI. */
+inline uint32_t ValueUI4(uint64_t value) { return (uint32_t)value; }
 
-    char* end = p + len;
-    *end = '\0';
-    u64 x = static_cast<u64>(v);
+/* Prints the give value to the given socket as a Unicode string.
+@return Nil upon socket overflow and a pointer to the nil-term Char upon
+success.
+@param  cursor The beginning of the socket.
+@param  stop    The stop address of the socket. */
+template <typename UI = UIW, typename Char = CHR>
+Char* TPrintUnsigned(Char* cursor, Char* stop, UI value) {
+  BEGIN_ITOS_ALGORITHM;
 
-    // Peel 2^3-digit (10^8) blocks while nine or more digits remain.
-    while (x >= 100000000ULL) {
-        const u32 chunk = static_cast<u32>(x % 100000000ULL);
-        x /= 100000000ULL;
-        end -= 8;
-        Print8(end, chunk);
-    }
-    // Peel a 2^2-digit (10^4) block if five to eight digits remain.
-    if (x >= 10000) {
-        const u16 chunk = static_cast<u16>(x % 10000);
-        x /= 10000;
-        end -= 4;
-        Print4(end, chunk);
-    }
-    // Peel a 2^1-digit (10^2) block if three or four digits remain.
-    if (x >= 100) {
-        const u16 chunk = static_cast<u16>(x % 100);
-        x /= 100;
-        end -= 2;
-        Print2(end, chunk);
-    }
-    // Emit the final one or two leading digits (2^0 / 2^1 boundary).
-    if (x >= 10) {
-        end -= 2;
-        Print2(end, static_cast<u16>(x));
+  if (!cursor || cursor >= stop) return nullptr;
+
+  Char* nil_ptr;
+  UI2 pow_10_ui2, delta = 0;
+  UI4 pow_10_ui4;
+  const UI2* lut = BinaryLUTDecimals();
+
+  // The best way to understand how the numbers are getting converted is that
+  // numbers get broken up into up to 8 pairs of 100, in each pair of 10000
+  // there will be a Most Significant Decimal (MSD) pair and a Least
+  // Significant Decimal (LSD) pair. The digits2and1 and digits6and5 will
+  // always be the LSD and digits4and3 and digits8and7 will always be the MSD.
+
+  if (value < 10) {
+    D_COUT("\n    Range:[0, 9] length:1 ");
+  Print1:
+    nil_ptr = cursor + delta + 1;
+    if (nil_ptr >= stop) return nullptr;
+    TPrintDecimal<Char>(cursor, (Char)value);
+    return TPrintNil<Char>(cursor + delta + 1);
+  } else if (value < 100) {
+  Print2:
+    D_COUT("\n    Range:[10, 99] length:2 ");
+    nil_ptr = cursor + delta + 2;
+    if (cursor + delta + 2 >= stop) return nullptr;
+    PrintCharPair(cursor, lut[value]);
+    return TPrintNil<Char>(cursor + delta + 2);
+  } else {
+    if ((value >> 10) == 0) {
+      pow_10_ui2 = 1000;
+      if (value >= pow_10_ui2) {
+      Print4B:
+        D_COUT("\n    Range:[1000, 1023] length:4");
+        nil_ptr = cursor + delta + 4;
+        if (nil_ptr >= stop) return nullptr;
+        UI2 digits2and1 = (UI2)(value - pow_10_ui2);
+#if CPU_ENDIAN == LITTLE_ENDIAN
+        cursor[0] = '1';
+        cursor[1] = '0';
+#else
+        cursor[0] = '0';
+        cursor[1] = '1';
+#endif
+        PrintCharPair(cursor + 2, lut[digits2and1]);
+        return TPrintNil<Char>(nil_ptr);
+      }
+    Print3:
+      D_COUT("\n    Range:[100, 999] length:3");
+      nil_ptr = cursor + delta + 3;
+      if (nil_ptr >= stop) return nullptr;
+      UI2 digits2and1 = (UI2)value, pow_10_ui2 = 100;
+      Char digit = (Char)(digits2and1 / pow_10_ui2);
+      digits2and1 -= ((UI2)digit) * pow_10_ui2;
+      TPrintDecimal<Char>(cursor, digit);
+      PrintCharPair(cursor + 1, lut[digits2and1]);
+      return TPrintNil<Char>(nil_ptr);
+    } else if ((value >> 14) == 0) {
+      pow_10_ui2 = 10000;
+      if (value >= pow_10_ui2) {
+      Print5B:
+        D_COUT("\n    Range:[10000, 16383] length:5");
+        nil_ptr = cursor + delta + 5;
+        if (nil_ptr >= stop) return nullptr;
+        cursor = TWriteChar<Char>(cursor, '1');
+        value -= pow_10_ui2;
+      } else {
+      Print4:
+        D_COUT("\n    Range:[1024, 9999] length:4");
+        nil_ptr = cursor + delta + 4;
+        if (nil_ptr >= stop) return nullptr;
+        TPrintNil<Char>(nil_ptr);
+      }
+      pow_10_ui2 = 100;
+      UI2 digits2and1 = (UI2)value, digits4and3 = digits2and1 / pow_10_ui2;
+      digits2and1 -= digits4and3 * pow_10_ui2;
+      PrintCharPair(cursor, lut[digits4and3]);
+      PrintCharPair(cursor + 2, lut[digits2and1]);
+      return TPrintNil<Char>(nil_ptr);
+    } else if ((value >> 17) == 0) {
+      if (value >= 100000) {
+      Print6B:
+        D_COUT("\n    Range:[65536, 131071] length:6");
+        goto Print6;
+      }
+    Print5:
+      D_COUT("\n    Range:[10000, 65535] length:5");
+      nil_ptr = cursor + delta + 5;
+      if (nil_ptr >= stop) return nullptr;
+      UI4 value_ui4 = ToUI4(value);
+      pow_10_ui2 = 10000;
+      Char digit6 = (UI1)(value_ui4 / pow_10_ui2);
+      value_ui4 -= pow_10_ui2 * digit6;
+      cursor = TWriteChar<Char>(cursor, '0' + digit6);
+      pow_10_ui2 = 100;
+      UI2 digits4and3 = ((UI2)value_ui4) / pow_10_ui2,
+          digits2and1 = (UI2)(value_ui4 - digits4and3 * pow_10_ui2);
+      PrintCharPair(cursor, lut[digits4and3]);
+      PrintCharPair(cursor + 2, lut[digits2and1]);
+      return TPrintNil<Char>(nil_ptr);
+    } else if ((value >> 20) == 0) {
+      pow_10_ui4 = 1000000;
+      if (value >= pow_10_ui4) {
+      Print7B:
+        D_COUT("\n    Range:[100000, 1048575] length:7");
+        nil_ptr = cursor + delta + 7;
+        if (nil_ptr >= stop) return nullptr;
+        cursor = TWriteChar<Char>(cursor, '1');
+        value -= pow_10_ui4;
+      } else {
+      Print6:
+        D_COUT("\n    Range:[131072, 999999] length:6");
+        nil_ptr = cursor + delta + 6;
+        if (nil_ptr >= stop) return nullptr;
+        TPrintNil<Char>(nil_ptr);
+      }
+      UI4 value_ui4 = (UI4)value;
+      pow_10_ui2 = 10000;
+      UI2 digits6and5 = (UI2)(value_ui4 / pow_10_ui2),
+          digits2and1 = value_ui4 - pow_10_ui2 * digits6and5;
+      pow_10_ui2 = 100;
+      UI2 digits8and7 = digits6and5 / pow_10_ui2,
+          digits4and3 = digits2and1 / pow_10_ui2;
+      digits6and5 -= pow_10_ui2 * digits8and7;
+      digits2and1 -= pow_10_ui2 * digits4and3;
+      PrintCharPair(cursor, lut[digits6and5]);
+      PrintCharPair(cursor + 2, lut[digits4and3]);
+      PrintCharPair(cursor + 4, lut[digits2and1]);
+      return nil_ptr;
+    } else if ((value >> 24) == 0) {
+      pow_10_ui4 = 10000000;  //< 10^7
+      if (value >= pow_10_ui4) {
+        D_COUT("\n    Range:[10000000, 16777216] length:8");
+        cursor = TPrint8Decimals<Char>(cursor, ToUI4(value), lut);
+        return TPrintNil<Char>(cursor);
+      }
+    Print7:
+      D_COUT("\n    Range:[1048576, 9999999] length:7");
+      nil_ptr = cursor + delta + 7;
+      if (nil_ptr >= stop) return nullptr;
+      UI2 pow_10_ui2 = 10000;
+      UI4 value_ui4 = ToUI4(value);
+      UI2 digits6and5 = value_ui4 / pow_10_ui2,
+          digits2and1 = value_ui4 - pow_10_ui2 * digits6and5;
+      pow_10_ui2 = 100;
+      UI2 digit7 = digits6and5 / pow_10_ui2,
+          digits4and3 = digits2and1 / pow_10_ui2;
+      digits6and5 -= pow_10_ui2 * digit7;
+      digits2and1 -= pow_10_ui2 * digits4and3;
+      TPrintDecimal(cursor, (Char)(digit7));
+      PrintCharPair(cursor + 1, lut[digits6and5]);
+      PrintCharPair(cursor + 3, lut[digits4and3]);
+      PrintCharPair(cursor + 5, lut[digits2and1]);
+      return TPrintNil<Char>(nil_ptr);
     } else {
-        *--end = static_cast<char>('0' + x);
+      UI4 comparator = 100000000;  // 10^8
+      UI msd =
+          (value >= (~(UI4)0)) ? value / comparator : ToUI4(value) / comparator;
+      UI4 lsd = (UI4)(value - comparator * msd), middle_sd;
+      if (msd >= comparator) {
+        delta = 16;
+        value = msd / comparator;
+        middle_sd = ToUI4(msd - value * comparator);
+        D_COUT_6("\n    Printing ", value, '_', middle_sd, '_', lsd);
+      } else {
+        value = msd;
+        middle_sd = 0;
+        delta = 8;
+        D_COUT_4("\n    Printing ", value, '_', lsd);
+      }
+      if (value == 0) {
+        D_COUT("\n    Length:8");
+        TPrint8or16Decimals<Char>(cursor, lsd, lut, middle_sd, delta);
+        return TPrintNil<Char>(cursor + 8);
+      } else if (value < 10) {
+        D_COUT("\n    Length:9");
+        TPrint8or16Decimals<Char>(cursor + 1, lsd, lut, middle_sd, delta);
+        goto Print1;
+      } else if (value < 100) {
+        D_COUT("\n    Length:10");
+        TPrint8or16Decimals<Char>(cursor + 2, lsd, lut, middle_sd, delta);
+        goto Print2;
+      } else if ((value >> 10) == 0) {
+        pow_10_ui2 = 1000;
+        if (value >= pow_10_ui2) {
+          D_COUT("\n    Length:12B");
+          TPrint8or16Decimals<Char>(cursor + 4, lsd, lut, middle_sd, delta);
+          goto Print4B;
+        }
+        D_COUT("\n    Length:11");
+        TPrint8or16Decimals<Char>(cursor + 3, lsd, lut, middle_sd, delta);
+        goto Print3;
+      } else if ((value >> 14) == 0) {
+        pow_10_ui2 = 10000;
+        if (value >= pow_10_ui2) {
+          D_COUT("\n    Length:13B");
+          TPrint8or16Decimals<Char>(cursor + 5, lsd, lut, middle_sd, delta);
+          goto Print5B;
+        }
+        D_COUT("\n    Length:12");
+        TPrint8or16Decimals<Char>(cursor + 4, lsd, lut, middle_sd, delta);
+        goto Print4;
+      } else if ((value >> 17) == 0) {
+        pow_10_ui4 = 100000;
+        if (value >= pow_10_ui4) {
+          D_COUT("\n    Length:14B");
+          TPrint8or16Decimals<Char>(cursor + 6, lsd, lut, middle_sd, delta);
+          goto Print6B;
+        }
+        D_COUT("\n    Length:13");
+        TPrint8or16Decimals<Char>(cursor + 5, lsd, lut, middle_sd, delta);
+        goto Print5;
+      } else if ((value >> 20) == 0) {
+        pow_10_ui4 = 1000000;
+        if (value >= pow_10_ui4) {
+          D_COUT("\n    Length:15B");
+          TPrint8or16Decimals<Char>(cursor + 7, lsd, lut, middle_sd, delta);
+          goto Print7B;
+        }
+        D_COUT("\n    Length:14");
+        TPrint8or16Decimals<Char>(cursor + 6, lsd, lut, middle_sd, delta);
+        goto Print6;
+      } else {
+        comparator = 10000000;
+        if (value >= comparator) {
+          D_COUT("\n    Length:16");
+          TPrint8Decimals<Char>(cursor, ToUI4(value), lut);
+          TPrint8Decimals<Char>(cursor + 8, lsd, lut);
+          return TPrintNil<Char>(cursor + 16);
+        }
+        D_COUT("\n    Length:15");
+        TPrint8or16Decimals<Char>(cursor + 7, lsd, lut, middle_sd, delta);
+        goto Print7;
+      }
+    }
+  }
+  return nullptr;  //< Unreachable.
+}
+}       //< namespace _
+#undef PRINT
+#undef PRINTF
+#undef PRINT_PRINTED
+#undef BEGIN_ITOS_ALGORITHM
+#endif
+```
+
+---
+
+### Benchmarks
+
+The benchmarks consist of a time delta for each number of bits 1-32 and three sets of data. Benchmark excludes sprintf because it takes so long it squishes the benchmark too much to see the fastest algorithms.
+
+![Mod 100 LUT vs Puff ItoS Benchmarks Per Bit Count](https://github.com/kabuki-starship/kabuki-toolkit/wiki/script_itos_benchmark.jpg)
+
+![Mod 100 LUT vs Puff ItoS Benchmarks Per Digit Count](https://github.com/kabuki-starship/kabuki-toolkit/wiki/script_itos_benchmark_per_digit_count.jpg)
+
+For detailed benchmark values, please visit [https://goo.gl/xaj2si](https://goo.gl/xaj2si). For the benchmark code, please visit [https://goo.gl/DBAooi](https://goo.gl/DBAooi) and for benchmark methodology please read our article Benchmarking Software in C++ at [https://goo.gl/i7NFJf](https://goo.gl/i7NFJf).
+
+### Grisu Optimization
+
+The Grisu algorithm was written by Florian Loitsch[A]. It was originally taken by from Milo Yip[B]. The primary increase in performance comes from performing manual modulo rather than mod 10 div 10. There is some speed up from applying the Puff size search technique, but it is minimal setup compared to the division loops.
+
+```C++
+/* A decimal number in floating-point format. */
+template <typename Char>
+Char* TPrint3(Char* buffer, Char* end, Char a, Char b, Char c) {
+  if (!buffer || buffer + 3 >= end) return nullptr;
+  *buffer++ = a;
+  *buffer++ = b;
+  *buffer++ = c;
+}
+
+/* A decimal number in floating-point format.
+To use this class the sizeof (Float) must equal the sizeof (UI) and sizeof (SI).
+*/
+template <typename Float = FPW, typename SI = SI4, typename UI = UIW>
+class TBinary {
+ public:
+  enum {
+    kSizeMax = 8,
+    kSize = sizeof(Float) >= kSizeMax ? 0 : sizeof(Float),
+    kSizeBits = kSize * 8,
+    kMSb = kSizeBits - 1,
+    kStringLengthMax = 24,
+    kExponentSizeBits =
+        (sizeof(Float) == 2)
+            ? 5
+            : (sizeof(Float) == 4) ? 8 : (sizeof(Float) == 8) ? 11 : 15,
+    kCoefficientSize = kSizeBits - kExponentSizeBits - 1,
+    kMantissaSize = kSizeBits - kExponentSizeBits - 1,
+    kExponentMaskUnshifted =
+        (sizeof(kSize) == 2)
+            ? 0xf
+            : (sizeof(kSize) == 4) ? 0x7f : (sizeof(kSize) == 8) ? 0x3FF : 0,
+    kExponentBias = kExponentMaskUnshifted + kCoefficientSize,
+    kExponentMin = -kExponentBias,
+  };
+
+  // Constructs an uninitialized floating-point number_.
+  TBinary() {}
+
+  inline static UI Coefficient(UI decimal) {
+    return (decimal << (kExponentSizeBits + 1)) >> (kExponentSizeBits + 1);
+  }
+
+  // Converts a Float to a TBinary
+  TBinary(Float value) {
+    UI ui = *reinterpret_cast<UI*>(&value);
+
+    UI biased_e = TMiddleBits<UI, kMSb - 1, kMantissaSize - 1>(ui);
+    UI coefficient = Coefficient(ui);
+    if (biased_e != 0) {
+      f = coefficient + (((UI)1) << kExponentSizeBits);
+      e = biased_e - kExponentBias;
+    } else {
+      f = coefficient;
+      e = kExponentMin + 1;
+    }
+  }
+
+  TBinary(UI f, SI e) : f(f), e(e) {}
+
+  TBinary(const TBinary a, const TBinary b) {}
+
+  inline static UI Exponent(UI decimal) {
+    return (decimal << (kExponentSizeBits + 1)) >> (kExponentSizeBits + 1);
+  }
+
+  template <typename Char = CH1>
+  static Char* Print(Char* socket, Char* stop, Float value) {
+    // Not handling NaN and inf
+    if (IsNaN(value)) {
+      if (stop - socket < 4) return nullptr;
+      socket[0] = 'N';
+      socket[1] = 'a';
+      socket[2] = 'N';
+      socket[3] = 0;
+      return socket + 4;
+    }
+    if (IsInfinite(value)) {
+      if (stop - socket < 4) return nullptr;
+      UI f = *reinterpret_cast<UI*>(&value);
+      socket[0] = (f >> (sizeof(UI) * 8 - 1)) ? '-' : '+';
+      socket[1] = 'i';
+      socket[2] = 'n';
+      socket[3] = 'f';
+      socket[4] = 0;
+      return socket + 5;
     }
 
-    return p + len;
+    if (value == 0) {
+      return TPrint3<Char>(socket, stop, (Char)'0', (Char)'.', (Char)'0');
+    }
+    if (value < 0) {
+      *socket++ = '-';
+      value = -value;
+    }
+    SI k;
+    Char* cursor = Print<Char>(socket, stop, value, k);
+    if (!cursor) return cursor;
+    return Standardize<Char>(socket, stop, cursor - socket, k);
+  }
+
+  template <typename UI = UIW>
+  static inline UI NaNUnsigned() {
+    UI nan = 0;
+    return ~nan;
+  }
+
+  template <typename SI, typename UI>
+  static inline SI NaNSigned() {
+    UI nan = 1;
+    return (SI)(nan << (sizeof(UI) * 8 - 1));
+  }
+
+  static TBinary IEEE754Pow10(SI e, SI& k) {
+    // SI k = static_cast<SI>(ceil((-61 - e) *
+    // 0.30102999566398114))
+
+    // + 374; dk must be positive to perform ceiling function on positive
+    // values.
+    Float scalar = sizeof(Float) == 8 ? 0.30102999566398114 : 0.301029995f,
+          dk = (-61 - e) * scalar + 347;
+    k = static_cast<SI>(dk);
+    if (k != dk) ++k;
+
+    SI index = (k >> 3) + 1;
+
+    k = -(-((SI)348) + (index << 3));
+    // decimal exponent no need lookup table.
+
+    ASSERT(index < 87);
+
+    const UI* f_lut = Pow10IntegralLUT();
+    const SI2* e_lut = reinterpret_cast<const SI2*>(BinaryPow10Exponents());
+    return TBinary(f_lut[index], e_lut[index]);
+  }
+
+  TBinary Minus(const TBinary<Float, SI, UI>& value) const {
+    DASSERT(e == value.e);
+    DASSERT(f >= value.f);
+    return TBinary(f - value.f, e);
+  }
+
+  static void PrintDebugInfo() {
+    PRINTF(
+        "\nkSize:%i kSizeBits:%i kMSbIndex:%i kStringLengthMax:%i"
+        "\nkExponentSizeBits:%i kCoefficientSize:%i kMantissaSize:%i"
+        "\nkExponentMaskUnshifted:%i kExponentBias:%i ExponentMin ():%i\n\n",
+        kSize, kSizeBits, kMSb, kStringLengthMax, kExponentSizeBits,
+        kCoefficientSize, kMantissaSize, (int)kExponentMaskUnshifted,
+        (int)kExponentBias, (int)kExponentMin);
+  }
+
+ private:
+  UI f;
+  SI e;
+
+  static inline void Multiply(TBinary& result, TBinary& a, TBinary& b) {}
+
+  static constexpr SIW LUTCount() {
+    // @todo Figure out the LUT sizes for Half and Single precision FP numbers.
+    return (sizeof(Float) == 4) ? 83 : (sizeof(Float) == 8) ? 83 : 0;
+  }
+
+  static const UI* Pow10IntegralLUT() {
+    const void* ptr =
+        (sizeof(UI) == 4)
+            ? Binary32Pow10IntegralPortions()
+            : (sizeof(UI) == 8) ? Binary64Pow10IntegralPortions() : nullptr;
+    return reinterpret_cast<const UI*>(ptr);
+  }
+
+  static void AlignLUT(CH1* begin, size_t size) {
+    ASSERT(size);
+    SIW lut_count = LUTCount();
+    if (size != ((100 + lut_count) * 2 + lut_count * 8)) return;
+    UI2* ui2_ptr = reinterpret_cast<UI2*>(begin);
+
+    for (CH1 tens = '0'; tens <= '9'; ++tens)
+      for (SI4 ones = '0'; ones <= '9'; ++ones)
+#if ENDIAN == LITTLE
+        *ui2_ptr++ = (tens << 8) | ones;
+#else
+        *ui2_ptr++ = (ones << 8) | tens;
+#endif
+    const UI2* e_lut = BinaryPow10Exponents();
+    for (SI4 i = 0; i < 87; ++i) *ui2_ptr = e_lut[i];
+
+    UI8* ui8_ptr = reinterpret_cast<UI8*>(ui2_ptr);
+    const UI* f_lut = Pow10IntegralLUT();
+    for (SI4 i = 0; i < 87; ++i) *ui8_ptr = f_lut[i];
+  }
+
+  template <typename Char>
+  static Char* Print(Char* socket, Char* stop, Float value, SI& k) {
+    TBinary v(value);
+    TBinary lower_estimate, upper_estimate;
+    v.NormalizedBoundaries(lower_estimate, upper_estimate);
+
+    TBinary c_mk = IEEE754Pow10(upper_estimate.e, k);
+
+    TBinary W(v.NormalizeBoundary(), c_mk);
+    TBinary w_plus(upper_estimate, c_mk), w_minus(lower_estimate, c_mk);
+    w_minus.f++;
+    w_plus.f--;
+    return DigitGen<Char>(socket, stop, W, w_plus, w_plus.f - w_minus.f, k);
+  }
+
+  TBinary NormalizeBoundary() const {
+    // SI msba = MSbAsserted(0);
+#if defined(_MSC_VER) && defined(_M_AMD64)
+    unsigned long index;  //< This is Microsoft's fault.
+    _BitScanReverse64(&index, f);
+    return TBinary(f << (kMSb - index), e - (kMSb - index));
+#else
+    TBinary res = *this;
+    UI kDpHiddenBit = ((UI)1) << kMantissaSize;  // 0x0010000000000000;
+    while (!(res.f & (kDpHiddenBit << 1))) {
+      res.f <<= 1;
+      --res.e;
+    }
+    res.f <<= (kDiySignificandSize - kCoefficientSize - 2);
+    res.e = res.e - (kDiySignificandSize - kCoefficientSize - 2);
+    return res;
+#endif
+  }
+
+  // static const UI  kDpExponentMask = 0x7FF0000000000000,
+  //   kDpSignificandMask = 0x000FFFFFFFFFFFFF,
+
+  // Normalizes the boundaries.
+  void NormalizedBoundaries(TBinary& m_minus, TBinary& m_plus) const {
+    UI l_f = f,   //< Local copy of f.
+        l_e = e;  //< Local copy of e.
+    TBinary pl = TBinary((l_f << 1) + 1, ((SI)l_e) - 1).NormalizeBoundary();
+    int kShiftCount = (kMantissaSize >= 8) ? 0 : kMantissaSize;
+    const UI kHiddenBit = ((UI)1) << kShiftCount;
+    TBinary mi = (f == kHiddenBit) ? TBinary((l_f << 2) - 1, e - 2)
+                                   : TBinary((l_f << 1) - 1, e - 1);
+    mi.f <<= mi.e - pl.e;
+    mi.e = pl.e;
+    m_plus = pl;
+    m_minus = mi;
+  }
+
+  // Rounds the Grisu estimation closer to the inside of the squeeze.
+  static UI4 Round(UI4 lsd, UI delta, UI rest, UI ten_kappa, UI wp_w) {
+    while (rest < wp_w && (delta - rest) >= ten_kappa &&
+           (rest + ten_kappa < wp_w ||  /// closer
+            (wp_w - rest) > (rest + ten_kappa - wp_w))) {
+      --lsd;
+      rest += ten_kappa;
+    }
+    return lsd;
+  }
+
+  static inline UI4 Pow10(UI4 p_1, SI4& kappa) {
+    UI4 pow_10 = 10;
+    if (p_1 < pow_10) {
+      kappa = 1;
+      return pow_10;
+    } else if (p_1 < (pow_10 = 100)) {
+      kappa = 2;
+      return pow_10;
+    } else if ((p_1 >> 10) == 0) {
+      pow_10 = 1000;
+      if (p_1 >= pow_10) goto Kappa4;
+      kappa = 3;
+      return pow_10;
+    } else if (!(p_1 >> 13)) {
+    Kappa4:
+      pow_10 = 10000;
+      if (p_1 >= pow_10) goto Kappa5;
+      kappa = 4;
+      return pow_10;
+    } else if (!(p_1 >> 17)) {
+    Kappa5:
+      pow_10 = 100000;
+      if (p_1 >= pow_10) goto Kappa6;
+      kappa = 5;
+      return pow_10;
+    } else if (!(p_1 >> 20)) {
+    Kappa6:
+      pow_10 = 1000000;
+      if (p_1 >= pow_10) goto Kappa7;
+      kappa = 6;
+      return pow_10;
+    } else if (!(p_1 >> 24)) {
+    Kappa7:
+      pow_10 = 10000000;
+      if (p_1 >= pow_10) goto Kappa8;
+      kappa = 7;
+      return pow_10;
+    } else if (!(p_1 >> 27)) {
+    Kappa8:
+      pow_10 = 100000000;
+      if (p_1 >= pow_10) goto Kappa9;
+      kappa = 8;
+      pow_10 = pow_10;
+    } else {  // if (!(p_1 >> 30)) {
+    Kappa9:
+      pow_10 = 1000000000;
+      kappa = 9;
+      return pow_10;
+    }
+    return 0;
+  }
+
+  static inline UI4 Pow10(UI4 p_1, SI8& kappa) {
+    UI4 pow_10 = 10;
+    if (p_1 < pow_10) {
+      kappa = 1;
+      return pow_10;
+    } else if (p_1 < (pow_10 = 100)) {
+      kappa = 2;
+      return pow_10;
+    } else if ((p_1 >> 10) == 0) {
+      pow_10 = 1000;
+      if (p_1 >= pow_10) goto Kappa4;
+      kappa = 3;
+      return pow_10;
+    } else if (!(p_1 >> 13)) {
+    Kappa4:
+      pow_10 = 10000;
+      if (p_1 >= pow_10) goto Kappa5;
+      kappa = 4;
+      return pow_10;
+    } else if (!(p_1 >> 17)) {
+    Kappa5:
+      pow_10 = 100000;
+      if (p_1 >= pow_10) goto Kappa6;
+      kappa = 5;
+      return pow_10;
+    } else if (!(p_1 >> 20)) {
+    Kappa6:
+      pow_10 = 1000000;
+      if (p_1 >= pow_10) goto Kappa7;
+      kappa = 6;
+      return pow_10;
+    } else if (!(p_1 >> 24)) {
+    Kappa7:
+      pow_10 = 10000000;
+      if (p_1 >= pow_10) goto Kappa8;
+      kappa = 7;
+      return pow_10;
+    } else {  // if (!(p_1 >> 27)) {
+    Kappa8:
+      pow_10 = 100000000;
+      kappa = 8;
+      pow_10 = pow_10;
+    }
+    return 0;
+  }
+
+  /* Prints the integer portion of the floating-point number_.
+  @return Nil upon failure or a pointer to the nil-term Char upon success. */
+  template <typename Char>
+  static Char* DigitGen(Char* cursor, Char* stop, const TBinary& w,
+                        const TBinary& m_plus, UI delta, SI& k) {
+    TBinary one(((UI)1) << (-m_plus.e), m_plus.e), wp_w = m_plus.Minus(w);
+    UI4 d, pow_10, p_1 = static_cast<UI4>(m_plus.f >> -one.e);
+    UI p_2 = m_plus.f & (one.f - 1);
+    SI kappa;
+    pow_10 = Pow10(p_1, kappa);
+    const UI* f_lut = Pow10IntegralLUT();
+    while (kappa > 0) {
+      UI4 d;
+      d = p_1 / pow_10;
+      p_1 -= d * pow_10;
+
+      if (cursor >= stop) return nullptr;
+
+      if (d) cursor = TPrintDecimal<Char>(cursor, d);
+
+      --kappa;
+      UI tmp = (static_cast<UI>(p_1) << -one.e) + p_2;
+
+      if (tmp <= delta) {
+        k += kappa;
+        UI pow_10_f = f_lut[kappa];
+        d = Round(d, delta, tmp, pow_10_f << -one.e, wp_w.f);
+        return cursor;
+      }
+    }
+
+    for (;;) {  // kappa = 0
+      p_2 *= 10;
+      delta *= 10;
+      d = static_cast<UI4>(p_2 >> -one.e);
+      if (cursor >= stop) return nullptr;
+      if (d) *cursor++ = '0' + d;
+      p_2 &= one.f - 1;
+      --kappa;
+      if (p_2 < delta) {
+        k += kappa;
+        UI pow_10_f = f_lut[-kappa];
+        d = Round(d, delta, p_2, one.f, wp_w.f * pow_10_f);
+        return cursor;
+      }
+    }
+
+    switch (kappa) {  // Load integer pow_10 from the i-cache.
+      case 1:
+        d = p_1;
+        p_1 = 0;
+        return cursor;
+      case 2:
+        pow_10 = 10;
+        return cursor;
+      case 3:
+        pow_10 = 100;
+        return cursor;
+      case 4:
+        pow_10 = 1000;
+        return cursor;
+      case 5:
+        pow_10 = 10000;
+        return cursor;
+      case 6:
+        pow_10 = 100000;
+        return cursor;
+      case 7:
+        pow_10 = 1000000;
+        return cursor;
+      case 8:
+        pow_10 = 10000000;
+        return cursor;
+      case 9:
+        pow_10 = 100000000;
+        return cursor;
+      case 10:
+        pow_10 = 1000000000;
+        return cursor;
+    }
+    return cursor;
+  }
+
+  /* Converts the Grisu2 output to a standardized/easier-to-read format. */
+  template <typename Char = CH1>
+  static Char* Standardize(Char* socket, Char* stop, SIW length, SI k) {
+    const SIW kk = length + k;  // 10^(kk-1) <= v < 10^kk
+    Char* nil_term_char;
+    if (length <= kk && kk <= 21) {  // 1234e7 -> 12340000000
+      for (SIW i = length; i < kk; i++) socket[i] = '0';
+      socket[kk] = '.';
+      socket[kk + 1] = '0';
+      nil_term_char = &socket[kk + 2];
+      *nil_term_char = '\0';
+      return nil_term_char;
+    } else if (0 < kk && kk <= 21) {  // 1234e-2 -> 12.34
+      SocketShiftUp(&socket[kk + 1], LastByte(&socket[kk]), length - kk);
+      socket[kk] = '.';
+      nil_term_char = &socket[length + 1];
+      *nil_term_char = '\0';
+      return nil_term_char;
+    } else if (-6 < kk && kk <= 0) {  // 1234e-6 -> 0.001234
+      const SIW offset = 2 - kk;
+      SocketShiftUp(&socket[offset], LastByte(&socket[0]), length);
+      socket[0] = '0';
+      socket[1] = '.';
+      for (SIW i = 2; i < offset; i++) socket[i] = '0';
+      nil_term_char = &socket[length + offset];
+      *nil_term_char = 0;
+      return nil_term_char;
+    } else if (length == 1) {
+      // 1e30
+      socket[1] = 'e';
+      return TPrintSigned<SIW, UIW, Char>(socket + 2, stop, kk - 1);
+    }
+    // else 1234e30 -> 1.234e33
+    SocketShiftUp(&socket[2], LastByte(&socket[1]), length - 1);
+
+    *(++socket)++ = '.';
+    *socket++ = 'e';
+    return TPrintSigned<SIW, UIW, Char>(socket + length + 2, stop, kk - 1);
+  }
+};  // namespace _
+
+using Binary32 = TBinary<FLT, SI4, UI4>;
+using Binary64 = TBinary<DBL, SI4, UI8>;
+
+template <typename Char = CH1>
+Char* TPrint(Char* begin, Char* stop, FLT value) {
+  return TBinary<FLT, SI4, UI4>::template Print<Char>(begin, stop, value);
 }
 
-}  // namespace puff
-```
-
-### 4.1 Usage Example
-
-```cpp
-char buf[32];
-char* end = puff::Print(buf, buf + sizeof(buf), 123456789u);
-// Result: buf contains "123456789", end == buf + 9
-```
-
----
-
-## 5. Floating-Point Integration: Decoupling Significand Extraction from Emission
-
-Modern shortest-round-trip floating-point algorithms—Ryū [4], Schubfach [5], Dragonbox [6], and Tejú Jaguá [8]—converge on a clean two-phase pipeline:
-
-1. **Binary-to-Decimal Significand Extraction:** Decode the IEEE-754 sign, biased exponent, and binary significand; filter special values (`0`, `Inf`, `NaN`); and compute the shortest exact decimal pair `(significand, e10)` using fixed-width integer arithmetic. The extracted `significand` is an unsigned integer spanning at most 9 decimal digits (`uint32_t`) for binary32 (`float`) and at most 17 decimal digits (`uint64_t`) for binary64 (`double`).
-2. **Decimal Digit Emission and Punctuation:** Convert the unsigned `significand` to ASCII characters, eliminate trailing decimal zeros (if not already stripped in Phase 1), and insert the decimal point and exponent suffix.
-
-### 5.1 Integer Scaling Primitives (Ryū)
-
-To illustrate Phase 1 concretely, Ryū computes decimal exponent bounds without floating-point arithmetic using fixed-point approximations valid across IEEE-754 exponent domains:
-
-```cpp
-// Fixed-point approximations of floor(log10(2^e)), floor(log10(5^e)), and
-// the bit-length of 5^e across IEEE-754 exponent ranges.
-inline u32 log10Pow2(int e) noexcept { return (static_cast<u32>(e) * 78913u) >> 18; }
-inline u32 log10Pow5(int e) noexcept { return (static_cast<u32>(e) * 732923u) >> 20; }
-inline int pow5bits(int e)  noexcept { return static_cast<int>((static_cast<u32>(e) * 1217359u) >> 19) + 1; }
-```
-
-Scaling by $`5^k`$ or $`5^{-k}`$ is performed via precomputed reciprocal multipliers rather than runtime division. For IEEE-754 binary32 (`float`), this requires a 32×64-bit multiply-shift (whereas binary64 `double` scales to a 64×128-bit `mulShift64` using two 64-bit table words):
-
-```cpp
-// Binary32 multiply-shift: computes floor((m * factor) / 2^shift) for shift >= 32
-// using 32x32 partial products.
-inline u32 mulShift32(u32 m, u64 factor, int shift) noexcept {
-    const u64 bits0 = static_cast<u64>(m) * static_cast<u32>(factor);
-    const u64 bits1 = static_cast<u64>(m) * static_cast<u32>(factor >> 32);
-    const u64 sum   = (bits0 >> 32) + bits1;
-    return static_cast<u32>(sum >> (shift - 32));
+template <typename Char = CH1>
+Char* TPrintFloat(Char* begin, SIW size, FLT value) {
+  return TPrint<Char>(begin, begin + size - 1, value);
 }
-```
 
-### 5.2 Power-of-Two Emission and Trailing-Zero Synergy
+template <typename Char = CH1>
+Char* TPrint(Char* begin, Char* stop, DBL value) {
+  return TBinary<DBL, SI8, UI8>::template Print<Char>(begin, stop, value);
+}
 
-Because Phase 2 operates purely on an unsigned integer `significand`, Puff's `Print8`/`Print4`/`Print2` binary tree plugs directly into any of Ryū, Schubfach, Dragonbox, or Tejú Jaguá without altering their round-trip correctness proofs.
+template <typename Char = CH1>
+Char* TPrint(Char* begin, SIW size, DBL value) {
+  return TPrint<Char>(begin, begin + size - 1, value);
+}
 
-Furthermore, power-of-two decomposition provides a direct optimization for **trailing-zero removal** in non-iterative extractors like Schubfach and Dragonbox. When emitting a 17-digit binary64 significand, the top-level $`10^8`$ split immediately separates the lower 8 digits (`lo8`) from the upper 1–9 digits (`hi9`):
-
-* If `lo8 == 0`, eight trailing decimal zeros are eliminated in a single comparison and the entire `Print8` subtree is bypassed.
-* Otherwise, the same early-exit check cascades down the power-of-two tree (`lo4 == 0` skips four zeros; `lo2 == 0` skips two zeros), amortizing trailing-zero trimming directly into the emission splits instead of running a separate modulo-10 stripping loop.
-
-> **Implementation Status:** The unsigned integer core in Section 4 is complete and fuzz-verified. Wiring a full binary32/binary64 Phase 1 extractor into the Puff Phase 2 emitter—alongside end-to-end `FtoS` benchmarks against Ryū and Dragonbox—remains scheduled work outside `puff_itos.hpp`.
-
----
-
-## 6. Correctness Post-Mortem: Decimal-Bucket Boundaries
-
-Code review and full-width differential fuzzing of the initial implementation revealed two off-by-one defects in the width-delegating length routines, along with a type-punning error in an auxiliary exponent helper.
-
-### 6.1 Omitted Five-Digit Tail in `Len32`
-
-Because $`2^{16} = 65536`$ is a five-digit decimal value, delegating values below $`2^{16}`$ to `Len16` leaves the upper tail of the five-digit bucket, $`[65536, 99999]`$, to `Len32`. The initial implementation proceeded directly to $`10^6`$, misclassifying every integer in $`[2^{16}, 10^5)`$ as six digits long:
-
-```cpp
-// Defective:
-if (v < 65536)   return Len16(static_cast<u16>(v));
-if (v < 1000000) return 6;  // Misclassifies 65536..99999 as 6 digits
-
-// Corrected:
-if (v < 65536)   return Len16(static_cast<u16>(v));
-if (v < 100000)  return 5;  // Explicit tail for [2^16, 10^5)
-if (v < 1000000) return 6;
-```
-
-### 6.2 Omitted Ten-Digit Tail in `Len64`
-
-An identical structural defect occurred at the 32-bit boundary: $`2^{32} = 4294967296`$ is a ten-digit decimal value, leaving $`[2^{32}, 10^{10})`$ unhandled by `Len32`. Jumping straight to $`10^{11}`$ misreported all inputs in $`[4294967296, 9999999999]`$ as 11 digits:
-
-```cpp
-// Defective:
-if ((v >> 32) == 0)      return Len32(static_cast<u32>(v));
-if (v < 100000000000ULL) return 11;  // Misclassifies 2^32..10^10 - 1 as 11 digits
-
-// Corrected:
-if ((v >> 32) == 0)      return Len32(static_cast<u32>(v));
-if (v < 10000000000ULL)  return 10;  // Explicit tail for [2^32, 10^10)
-if (v < 100000000000ULL) return 11;
-```
-
-### 6.3 Reinterpreted Floating-Point Exponent Return
-
-During the same audit, a helper computing a decimal-exponent ceiling via $`\log_{10}(2) \approx 0.30103`$ was found to apply a pointer-reinterpretation cast (`TRef`) to the `double` constant `pow_10` instead of converting the computed ceiling, silently returning the raw IEEE-754 bit pattern `0x3FD34413509F79FE`:
-
-```cpp
-// Defective: reinterprets the IEEE-754 bits of 0.30103 as an integer type IUD.
-return *TRef<IUD>(&pow_10);
-
-// Corrected: performs an explicit numeric conversion of the computed ceiling.
-return static_cast<IUD>(ceiling);
-```
-
-### 6.4 Verification Methodology
-
-A differential test harness compares `puff::Print` against `snprintf` across exhaustive small ranges, pseudo-random full-width samples, and dense sweeps around every power-of-two and power-of-ten boundary ($`2^{16}`$, $`10^5`$, $`2^{32}`$, $`10^{10}`$, and $`2^{64} - 1`$). Following the fixes above, all 2,700,008 test cases pass with zero discrepancies:
-
-```text
-checked=2700008 mismatches=0
+}  // namespace _
 ```
 
 ---
 
-## 7. Performance Evaluation
+## Conclusion
 
-### 7.1 Experimental Setup
+The Puff Algorithm is a lot faster than the Modulo 10 and Modulo 100 techniques; on average about twice as fast for numbers less than 5 digits, a respectable 12% faster for 5 digits, and back up to about 30% to 39% faster for more than 6 digits. The Mod10 algorithm is faster than the Mod100 for 4 or fewer digits but the Modulo 100 performs better for large numbers; the Puff ItoS Algorithm, however, has the useful property that it outperforms both algorithms for both small and large numbers and when averaged out is still faster for integers strings of length 5. This performance though is entirely dependent on the range used in practice. The benchmarks per bit count and decimal count reveal different characteristics.
 
-Benchmarks were conducted using uniformly sampled random `uint32_t` and `uint64_t` inputs over 5,000,000 iterations per routine, writing into an L1-cache-resident output buffer. All binaries were compiled with `g++ 14.2` (`-std=c++23 -O3 -DNDEBUG`) and executed single-threaded on an Intel Xeon Gold 6230 (2.1 GHz base, 3.9 GHz turbo, x86-64). Reported values represent arithmetic means in nanoseconds per conversion. While absolute latencies vary by microarchitecture, relative speedups remain consistent across modern x86-64 processors.
+The raw benchmark of integers with 8 digits (i.e. the fastest case) is 39% tested in isolation without size search). When tested in isolation without any conditional statements the algorithm performs 40% faster, so with 8 digits only a small fraction of time is spent searching for the printed integer size. The number of bits benchmark is good at showing edge cases where the number of digits changes and may be more accurate, but in reality won't be because the maximum number will rarely be an even power of 2 so performance will be more similar to the next bit down. You have to take both the per-bit-count and per-digit-count benchmarks into account to get the full picture.
 
-### 7.2 Throughput Results
+One fascinating point to note about the benchmark is where the Modulo 10 and Modulo 100 LUT algorithms converge from 14 bits to 18 bits. This range corresponds to max integer-to-string length of 5. This is where in the Puff ItoS algorithm there is a single MSD and a group of four digits to convert that adds up to the same number of divisions as the Mod100. The algorithms performances then diverge when the length greater than 5. This is why testing the algorithm per bit count is more revealing of the algorithm's performance as opposed to per number of digits.
 
-| Input Width | Implementation | Latency (ns/op) | Speedup vs. `snprintf` |
-| :---: | :--- | :---: | :---: |
-| `u32` | `snprintf("%u")` | 45.7 | 1.00× |
-| `u32` | Naive base-10 loop | 15.4 | 2.97× |
-| `u32` | **Puff (Power-of-2 D&C + LUT)** | **9.8** | **4.65×** |
-| `u64` | `snprintf("%llu")` | 63.9 | 1.00× |
-| `u64` | **Puff (Power-of-2 D&C + LUT)** | **21.3** | **2.99×** |
+The overall size of the Puff ItoS Algorithm is larger due to the special cases, making it not suitable for some embedded purposes. For embedded systems ROM size is often more important and the Modulo 10 technique may be preferred.
 
-For `uint32_t` inputs, Puff executes in under 10 ns by eliminating 64-bit arithmetic and bisecting digits into parallel 16-bit lookups. For `uint64_t` inputs, latency is bounded by at most two 64-bit splits by $`10^8`$, maintaining a 3× advantage over `snprintf` by eliminating format parsing and locale dispatch.
+### Implications
 
-### 7.3 Distribution Sensitivity and Threats to Validity
+While printing numbers isn't a primary CPU task for most client-side apps it is a major CPU burden for many servers and it is very common to convert large JSON dictionaries and XML objects to text for serialization. Anyone who has had to sit there while a large JSON or XML object is being transceived knows how much time this can take, along with the fact that most of the numbers converted will be smaller. This savings for web servers and data centers could possibly be in millions of dollars in reduced power and the battery time saved on embedded systems can be significant. The Puff ItoS Algorithm has applications in the following fields:
 
-Uniformly sampled 64-bit integers are heavily concentrated at the top of the range: roughly 90% of all `uint64_t` values have 20 decimal digits and 9% have 19 digits. Under uniform sampling, the threshold branches inside `Len64` are nearly 100% predictable. Workloads with uniformly distributed *digit lengths* (e.g., mixed small IDs and large timestamps) exercise branch mispredictions in `Len32`/`Len64` more aggressively; evaluating Puff across both uniform and log-uniform distributions—and comparing against `std::to_chars`, `jeaiii`, and `bit_width`-based length estimation—is recommended for production tuning.
+* JSON/XML/OSC/Data serialization.
+* Compilers.
+* Database software.
+* Web browsers.
+* Internet protocols and routers.
+* High-performance real-time systems.
+* Battery powered systems.
+* General purpose computing.
 
----
+### Future Research
 
-## 8. Conclusion
+Future benchmarks will include SIMD optimizations and some minor tweaks to the algorithm and a mod 10 version of the algorithm. There is a small amount of jitter in the benchmark results and the next benchmark iteration will include a better benchmark convergence algorithm that exits after convergence to a specified error threshold.
 
-High-performance integer-to-string conversion is governed by critical-path arithmetic latency, operand width, and instruction-level parallelism rather than asymptotic complexity. By combining a 200-byte cache-resident digit-pair lookup table with constant-length decimal buckets and power-of-two divide-and-conquer decomposition ($`8 \to 4 \to 2`$ digits), Puff achieves a 3–4.6× speedup over `snprintf` in a compact, header-only C++23 implementation. Because modern shortest-round-trip floating-point algorithms—Ryū, Schubfach, Dragonbox, and Tejú Jaguá—all reduce float formatting to unsigned significand emission, Puff's power-of-two emitter serves as a unified backend with natural support for multi-digit trailing-zero elimination. Finally, the boundary defects documented in Section 6 highlight a recurring systems-engineering invariant: whenever a numeric routine delegates across a binary width boundary ($`2^{16}`$, $`2^{32}`$), the caller must explicitly cover the remainder of the decimal bucket straddled by that threshold.
+The Puff Algorithm was invented for the Universal Text Formatter, which serves as the foundation for the F2 Foundational Framework and the Automaton Standard Code for Information Interchange (ASCII) Data Types, a replacement for the C++ std library suitable for embedded systems which is defined in the Serial Chinese Room, Interprocess, and Telemetry (SCRIPT) Specification, or Script for short sometimes called Script^2, and can be found online at [https://github.com/kabuki-starship/script](https://github.com/kabuki-starship/script). Script^2 is the foundation of Kabuki Toolkit (KT), a modern cross-platform C/C++11 toolkit for making intelligent connected technologies, plugins, games, servers, firmware, and art. KT may be found online at [https://github.com/kabuki-starship/kabuki-toolkit](https://github.com/kabuki-starship/kabuki-toolkit).
 
----
+## Bibliography
 
-## References
-
-1. T. Granlund and P. L. Montgomery, "Division by Invariant Integers using Multiplication," in *Proceedings of the ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI '94)*, Orlando, FL, USA, 1994, pp. 61–72.
-2. F. Loitsch, "Printing Floating-Point Numbers Quickly and Accurately with Integers," in *Proceedings of the 31st ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI '10)*, Toronto, ON, Canada, 2010, pp. 233–243. [https://www.cs.tufts.edu/~nr/cs257/archive/florian-loitsch/printf.pdf](https://www.cs.tufts.edu/~nr/cs257/archive/florian-loitsch/printf.pdf)
-3. A. Alexandrescu, "Three Optimization Tips for C++," *Engineering at Meta*, Mar. 2013. [https://engineering.fb.com/2013/03/15/developer-tools/three-optimization-tips-for-c/](https://engineering.fb.com/2013/03/15/developer-tools/three-optimization-tips-for-c/)
-4. U. Adams, "Ryū: Fast Float-to-String Conversion," in *Proceedings of the 39th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI '18)*, Philadelphia, PA, USA, 2018, pp. 270–282. [https://github.com/ulfjack/ryu](https://github.com/ulfjack/ryu)
-5. R. Giulietti, "The Schubfach Way to Render Doubles," Technical Report, 2018–2021. [https://fmt.dev/papers/Schubfach4.pdf](https://fmt.dev/papers/Schubfach4.pdf)
-6. J. Jeon, "Dragonbox: A New Floating-Point Binary-to-Decimal Conversion Algorithm," Technical Report, 2020. [https://github.com/jk-jeon/dragonbox](https://github.com/jk-jeon/dragonbox)
-7. J. Jeon, "Faster Integer Formatting — James Anhalt (`jeaiii`)'s Algorithm," Feb. 2022. [https://jk-jeon.github.io/posts/2022/02/jeaiii-algorithm/](https://jk-jeon.github.io/posts/2022/02/jeaiii-algorithm/)
-8. C. Neri, "Tejú Jaguá: Fast Floating-Point to Decimal Conversion," 2024. [https://github.com/cassioneri/teju_jagua](https://github.com/cassioneri/teju_jagua)
-9. C. McCollough, "Puff: Fastest Method to Print Integers and Floating-Point Numbers," AStarship, 2019. [https://github.com/AStarStarship/ASCIICrabs](https://github.com/AStarStarship/ASCIICrabs)
-
-## License
-
-Copyright Cale McCollough; all rights reserved.
+A. **Printing Floating-Point Numbers Quickly and Accurately with Integers**, ***Florian Loitsch*** 2011 **Source:** [https://www.cs.tufts.edu/~nr/cs257/archive/florian-loitsch/printf.pdf](https://www.cs.tufts.edu/~nr/cs257/archive/florian-loitsch/printf.pdf)
+B. **dtoa-benchmark** ***Milo Yip*** **Source:** [https://github.com/miloyip/dtoa-benchmark](https://github.com/miloyip/dtoa-benchmark)
