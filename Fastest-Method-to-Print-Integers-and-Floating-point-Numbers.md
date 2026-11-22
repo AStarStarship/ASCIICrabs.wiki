@@ -1,6 +1,6 @@
 # Fastest Method to Print Integers and Floating-point Numbers
 
-***Notice of Change 2019/10/14:*** *This article features benchmarks the [32-bit version of the Puff Algoirhm previously called the Script ItoS](https://github.com/kabuki-starship/kabuki_toolkit/blob/master/projects/script2_benchmark/script2/itos/print_itos_script1.cc), but the algorithm was replaced with a hybrid 32-bit/64-bit version, but they only differ in a few single-cycle instructions. We have a robust IoT benchmarking engine coming out soon called Kabuki Benchmark and could use some help. Also, I just discovered Ryu so Grisu is no longer kind of the hill, so hit me up if you want to [help me integrate and benchmark the updates](https://github.com/ulfjack/ryu/issues/120). Thanks.*
+***Notice of Change 2019/10/14:*** *This article features benchmarks the [32-bit version of the Puff Algorithm previously called the Script ItoS](https://github.com/kabuki-starship/kabuki_toolkit/blob/master/projects/script2_benchmark/script2/itos/print_itos_script1.cc), but the algorithm was replaced with a hybrid 32-bit/64-bit version, but they only differ in a few single-cycle instructions. We have a robust IoT benchmarking engine coming out soon called Kabuki Benchmark and could use some help. Also, I just discovered Ryu so Grisu is no longer kind of the hill, so hit me up if you want to [help me integrate and benchmark the updates](https://github.com/ulfjack/ryu/issues/120). Thanks.*
 
 ## Content Table
 
@@ -19,11 +19,7 @@
 
 ## License
 
-Copyright Cale McCollough; all rights reserved.
-
-This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at <https://mozilla.org/MPL/2.0/>.
-
-This Source Code Form is also available in other licenses upon request. You can contact the copyright holder at <https://calemccollough.github.io>.
+Copyright Cale McCollough.
 
 ## Overview
 
