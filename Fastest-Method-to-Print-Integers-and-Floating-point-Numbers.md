@@ -1,4 +1,6 @@
-# Fastest Method to Print Integers and Floating-point Numbers
+**Cale McCollough** — AStarship
+
+---
 
 ## Overview
 
@@ -21,23 +23,24 @@ uniformly random values:
 
 Puff4 is the fastest printer in five of the ten distributions in Table 4.2, and
 in 46 of the 66 distribution rows in Tables 4.2–4.7 and 4.10; three more are
-statistical ties credited to neither. jeaiii wins the two small-uniform buckets
-and four digit-length rows; a plain four-digit-LUT printer wins eleven rows,
-mostly short values. Every number is printed in Section 4; none is
-extrapolated.
+statistical ties credited to neither. jeaiii's six wins are three small-uniform
+rows, two `uint32` digit-length rows and one bit-width band; a plain
+four-digit-LUT printer wins eleven rows, mostly short values. Every number is
+printed in Section 4; none is extrapolated.
 
-A warm batch is not a workload. The tables in Section 4 reuse 4,096 values, which
-is the right way to measure a printer and an easy number to attack. Section 4.10
-repeats the comparison over 8.4 million distinct `mixed 50/50` inputs, one pass
-per trial, with
-a working set larger than the 27.5 MB L3: Puff4 still wins, by 1.26x on 32-bit
-and 1.22x on 64-bit. The margin narrows slightly because every printer pays the
-same memory cost, not because the table stops paying.
+A warm batch is not a workload. The tables in Section 4 reuse 4,096 values,
+which is the right way to measure a printer and an easy number to attack.
+Section 4.10 repeats the comparison over 8.4 million distinct `mixed 50/50`
+inputs, one pass per trial, with a working set larger than the 27.5 MB L3: Puff4
+still wins, by 1.26x over Puff2 on 32-bit and 1.22x on 64-bit, and by 1.13x and
+1.12x over the runner-up. The margin narrows slightly because every printer pays
+the same memory cost, not because the table stops paying.
 
 The four-digit table also makes `.text` **smaller**: 497 bytes against 906 for
 the 32-bit instantiation, and 1,197 against 2,015 for the 64-bit one — a 41–45%
-reduction, 409 and 818 bytes (Section 4.11) — even as `.rodata` grows by 40 KB. Collapsing the tree removes more
-instructions than the table adds data.
+reduction, 409 and 818 bytes (Section 4.11) — even as `.rodata` grows by 40 KB.
+The tree, not the table, is what costs text, and that is the whole trade: 409 to
+818 bytes of instruction cache bought with 40 KB of data.
 
 Two defects in the earlier drafts are fixed here, and both changed the ranking.
 
@@ -60,7 +63,8 @@ digits then cost one multiply-shift instead of three.
 
 For floating point this paper uses **Ryu** (Adams). Puff supplies the 16-bit
 digit-pair table that Ryu's printer writes from. On this host the pair table is
-worth 2.9% on `d2s`; on `f2s` the difference is inside the run-to-run noise, and Section 6.3 says so rather than quoting the older, larger claim.
+worth 3.1% on `d2s`; on `f2s` the difference is inside the run-to-run noise, and
+Section 6.3 says so rather than quoting the older, larger claim.
 
 Puff and Ryu split the work cleanly:
 
@@ -92,8 +96,9 @@ Two things are worth stating precisely, because both are commonly misreported.
 
 First, **there is no division instruction**. Division by a constant is compiled
 to a reciprocal multiply and a shift [6]. On x86-64 the loop body is one `imul`,
-one `shr`, one back-multiply for the remainder, a table load, and a store. Every printer's fast path in this paper compiles to zero `div`
-instructions; Section 7 shows the counts.
+one `shr`, one back-multiply for the remainder, a table load, and a store. Every
+printer's fast path in this paper compiles to zero `div` instructions; Section 7
+shows the counts.
 
 Second, what decides the runtime is the **depth of the serial multiply chain**,
 not the instruction count. Each quotient depends on the previous one:
@@ -186,8 +191,8 @@ does not use the shift tests at all: it compares against decimal thresholds
 
 The `uint64_t` side is a separate branch, not a runtime width test. The earlier
 code chose between 32- and 64-bit arithmetic with `value >= (~(u32)0)`, which
-put a mispredicting branch at `2^32` in the middle of the hot path; `if constexpr
-(sizeof(UI) == 4)` removes it at compile time.
+put a mispredicting branch at `2^32` in the middle of the hot path; `if
+constexpr (sizeof(UI) == 4)` removes it at compile time.
 
 ### 2.3 Eight digits at a time
 
@@ -236,9 +241,9 @@ bytes against 906 for the 32-bit printer, because one division and two table
 reads replace a three-level branch tree (Section 4.11). Puff4 is the same
 printer with `Use4DigitLut = true`. Its dispatcher routes through the quad table
 from **four digits up** (`value >= 1000`); one-, two- and three-digit values,
-and the upper three digits of a five-to-seven-digit value, still use the 200-byte
-pair table, because a three-digit block is one pair plus one byte and a quad
-store would write a digit that does not exist.
+and the upper three digits of a five-to-seven-digit value, still use the
+200-byte pair table, because a three-digit block is one pair plus one byte and a
+quad store would write a digit that does not exist.
 
 ### 2.5 The 5.63 versus 8.26 cycle gap was the store
 
@@ -613,8 +618,8 @@ a compile-time parameter, not a runtime branch.
 
 ### 4.1 How the numbers were produced
 
-Every integer number in this section comes from **one binary, one invocation**, on
-one core of the Xeon Gold 6230. The command is:
+Every integer number in this section comes from **one binary, one invocation**,
+on one core of the Xeon Gold 6230. The command is:
 
 ```
 g++ -std=c++23 -O3 -DNDEBUG -DNOINLINE -fstack-protector-strong \
@@ -623,7 +628,10 @@ taskset -c 11 ./bench_all all 128 25
 ```
 
 `-DNOINLINE` keeps each printer an out-of-line call, because what this paper
-measures is a library function, not code the caller inlined. The harness is one
+measures is a library function, not code the caller inlined. The flag is worth
+stating: an otherwise identical build without it measures 11.01 and 6.01 cycles
+on the one-digit `uint32` row instead of 13.03 and 8.01, so inlining is worth
+about two cycles per call at these magnitudes. The harness is one
 translation unit, so every method in a table was compiled by the same compiler
 with the same flags and measured in the same process; there is no second
 implementation of any competitor, which is what produced the contradictions in
@@ -635,8 +643,12 @@ carries the IQR, branch misses, L1d misses, and `ns/op` for every cell: 314
 cells over 70 cases. Across them the largest IQR is 0.74 cycles and the median
 0.03, so a difference below about 0.15 cycles is not treated as a result and is
 left unbolded; a row where the two best printers fall inside that window is
-printed as a tie and credited to neither. The tables below reproduce all 314
-cells, and Tables 4.8a and 4.8b add the 108 pressure cells.
+printed as a tie and credited to neither. The CSVs record 314 cells over 70
+cases, plus 10 streaming and 108 pressure cells; the tables below print 286 of
+them, omitting `mod-100` from the digit-length and bit-width cuts (38 cells) to
+keep the columns readable. The raw data is in `bench/call.csv`,
+`bench/indep.csv`, `bench/bits.csv`, `bench/press.csv` and `bench/stream.csv`;
+the superseded draft-7 files are in `bench/archive/`.
 
 `cycles / ns` on the rows gives 3.63–3.78 GHz. The core runs at about **3.7
 GHz**, not the 2.10 GHz nameplate, so cycles are reported throughout and `ns`
@@ -665,14 +677,18 @@ none did. The hashes and the bounds/differential suites are in Section 7.
 
 Puff4 wins five of the ten rows. mod-1e4 takes three (`u32` small log-uniform
 21.64, `u64` by digit length 41.33, `u64` small log-uniform 21.52) and jeaiii
-takes `u32` small uniform (12.95 against 15.76). The `u64` small-uniform row is a
-**tie**: jeaiii 16.03, mod-1e4 15.97, four tenths of one percent apart.
+takes `u32` small uniform (12.95 against 15.76). The `u64` small-uniform row is
+a **tie**: jeaiii 16.03, mod-1e4 15.97, four tenths of one percent apart.
 
-Against the best other printer in each row, Puff4's margin is 1.25x on both
-full-range rows, 1.30x and 1.23x on the mixed rows, and 1.68x and 1.31x against
-jeaiii's full-range rows. The two-digit printer never wins a row and is 1.10x to
-1.57x behind Puff4. The modulo-100 loop is last in nine of ten rows and is 3.09x
-and 2.82x behind Puff4 on the full-range rows.
+On the five rows it wins, Puff4 leads the best non-Puff printer — jeaiii on four
+of them, mod-1e4 on `u32` by digit length — by 1.68x and 1.31x on the full-range
+rows, 1.24x and 1.06x on the mixed rows, and 1.09x on the digit-length row. Over
+Puff2 alone the same five rows are 1.25x, 1.14x, 1.30x, 1.25x and 1.23x; an
+earlier draft quoted that second set as if it were the first. The two-digit
+printer never wins a row and is 1.10x to 1.57x behind Puff4. The modulo-100 loop
+is last in five of the ten rows (Puff2 is last in the four small-value rows, and
+jeaiii in `u32` by digit length at 36.78 against 36.40) and is 3.09x and 2.82x
+behind Puff4 on the full-range rows.
 
 ### 4.3 Tier A: independent
 
@@ -719,9 +735,19 @@ The checked wrapper costs more than one compare should. Measured against Table
 4.2: `u32` full-range +4.81 cycles, `u32` mixed +5.78, `u64` full-range +2.61,
 `u64` mixed +1.76. On Puff2 the same wrapper costs +5.46, +2.56, +2.16 and
 +1.75. The cost is code generation, not the bounds test: the checked Puff4
-instantiation is 533 bytes of text against the unchecked 497 (Section 4.11), and
-carrying `stop` as a second live pointer changes how the eight-digit block is
-scheduled. The unchecked entry is the one to use in a hot loop; the checked one
+instantiation is 533 bytes of text against the unchecked 497 (`nm -S` on the
+same object), and carrying `stop` as a second live pointer changes how the
+eight-digit block is scheduled.
+
+An isolated A/B with both versions of the header in one binary, run over the
+same 4096 mixed values and inlined in both builds, puts the size of the
+stack-canary fix in proportion: moving the tight-buffer path out of line is
+worth **0.7 cycles** on `uint32`/Puff4 (7.44 against 8.13, repeatable to ±0.1
+across two runs) and **0.1–0.2** on `uint64`/Puff4. The absolute values sit
+below Table 4.4's because this loop inlines the call; only the difference is
+being read. The canary was real and it was not the wrapper's main cost; the
+remaining four to five `uint32` cycles are the capacity test and the second live
+pointer. The unchecked entry is the one to use in a hot loop; the checked one
 exists for generic code that cannot prove its buffer size.
 
 `std::to_chars` is 3.55x and 3.33x behind Puff4 on the full-range rows.
@@ -746,14 +772,15 @@ exists for generic code that cannot prove its buffer size.
 Puff4 wins five of the ten lengths (3, 7, 8, 9, 10), jeaiii two (5, 6) and
 mod-1e4 two (1, 4); the two-digit row is a **tie** between jeaiii and mod-1e4 at
 7.01. The nine- and ten-digit rows are Puff4's strongest: 10.09 and
-10.43 against jeaiii's 18.18 and 18.14, because `PrintUpTo8Digits4` dispatches on
-`msd` and then makes two four-byte stores.
+10.43 against jeaiii's 18.18 and 18.14, because a nine- or ten-digit value costs
+one division by `10^8` and then a single `Print8Decimals4` call: `msd` is one or
+two digits, written directly rather than dispatched through a length search.
 
-The one-digit row is a **code-placement artifact, not a table effect**. Outlined,
-Puff2 measures 13.03 cycles and Puff4 8.01, because GCC places the `value < 10`
-block out of line in the Puff2 instantiation and a batch of nothing but one-digit
-values pays the taken jump on every call. No conclusion about the tables should
-be drawn from that row.
+The one-digit row is a **code-placement artifact, not a table effect**.
+Outlined, Puff2 measures 13.03 cycles and Puff4 8.01, because GCC places the
+`value < 10` block out of line in the Puff2 instantiation and a batch of nothing
+but one-digit values pays the taken jump on every call. No conclusion about the
+tables should be drawn from that row.
 
 ### 4.6 `uint64` per digit length
 
@@ -821,14 +848,14 @@ Two things were wrong with draft 7's version of this table. The sweep ran inside
 the timed region while the text claimed only conversions were timed, and the
 sweep was wired into neither tier B nor the numbers reported. Both are fixed:
 the harness runs a **sweep-only baseline with the same loop shape in the same
-binary**, and the tables below print net cycles (measured minus baseline) as well
-as the raw value, which is in `bench/press.csv`.
+binary**, and the tables below print net cycles (measured minus baseline); the
+raw values are in `bench/press.csv`.
 
 The one-line row, not the zero-line row, is the reference for the loop shape:
 restructuring the loop to interleave the sweep costs about 2 cycles per value
-even when the sweep is a single line per 64 conversions. From there to 256 lines per 64 conversions Puff4's net cost
-rises 23.37 → 23.70 on `u32` (+1.4%) and 36.40 → 36.96 on `u64` (+1.5%), while
-its L1d misses double.
+even when the sweep is a single line per 64 conversions. From there to 256 lines
+per 64 conversions Puff4's net cost rises 23.37 → 23.70 on `u32` (+1.4%) and
+36.40 → 36.96 on `u64` (+1.5%), while its L1d misses double.
 
 **Table 4.8a — `uint32` mixed, net cycles/op versus eviction pressure.**
 
@@ -867,16 +894,18 @@ Tier B is wired to the same sweep, so the checked rows are pressured exactly
 like the unchecked ones. Puff4's checked `u32` mixed row goes 27.32 → 28.29
 cycles net with L1d misses rising 0.82 → 1.40, and the `u64` row 35.37 → 37.23
 with misses 1.23 → 2.53 — the same miss counts as Tier A, because misses belong
-to the table and not to the bounds check. Puff2 goes 30.45 → 32.11 and
-42.77 → 44.97. The wrapper costs 4.6 cycles on the `u32` row at full pressure
-and 0.3 on the `u64` row — the sweep swamps it — the ranking does not change,
-and the rows are no longer identical to their unpressured twins.
+to the table and not to the bounds check. Puff2 goes 30.45 → 32.11 and 42.77 →
+44.97. The wrapper costs 4.6 cycles on the `u32` row at full pressure and 0.3 on
+the `u64` row — the sweep swamps it — the ranking does not change, and the rows
+are no longer identical to their unpressured twins.
 
 Puff2's miss rate does not move at all — 0.25 and 0.32 at every level, because a
-200-byte table cannot be evicted — yet Puff2 slows down just as much, because
-what a conversion pays under pressure is the scratch traffic, not the table. Puff4
-finishes every row ahead: 1.25x on `u32` and 1.16x on `u64` at the heaviest
-pressure, against 1.29x and 1.24x at rest. **Puff2 never overtakes Puff4 under
+200-byte table cannot be evicted — and with the sweep baseline subtracted its
+cycles barely move either: +0.22 and +0.10 from one line to 256. Puff4 rises
++0.33 and +0.56 over the same range, because its extra misses are absorbed in L2
+rather than reaching memory. Puff4 finishes every row ahead of Puff2: 1.25x on
+`u32` and 1.16x on `u64` at the heaviest pressure, against 1.29x and 1.24x at
+rest. **Puff2 never overtakes Puff4 under
 cache pressure**, which is what draft 6 claimed and draft 7 correctly retracted.
 
 ### 4.9 The isolated eight-digit core
@@ -891,423 +920,7 @@ cache pressure**, which is what draft 6 claimed and draft 7 correctly retracted.
 | mod-1e4 (`/10000`, byte table) | 7.03 | 2 | 1 | 16 |
 
 The cycle counts are dependency chains, and the disassembly says why. Puff2
-compiles to six `imul` and four `shr` in two levels: one division by `10^4`, then
-two independent divisions by `100`. Puff4 compiles to two `imul` and one `shr` in
-one level. mod-100 is four serial divisions, eight `imul` in 54 instructions.
-
-Draft 7 reported mod-100 ahead of Puff2 here (12.59 against 13.83). **That is not
-reproduced.** Both cores measured in one binary at identical flags put Puff2
-first (10.02 against 11.56), which is what the instruction counts predict; the
-old pair came from two different harness builds.
-
-mod-1e4 performs the same single division and the same two four-byte stores as
-Puff4, in 16 instructions against 14. The 1.7-cycle gap is the address
-arithmetic: indexing a `uint32_t` table folds the ×4 into the addressing mode,
-while the byte table needs an explicit scale and add for each of the two blocks.
-Puff4 is 1.89x the two-digit core and 1.33x the plain four-digit printer.
-
-### 4.10 Memory-resident streaming
-
-The 4,096-value batch is deliberate: it keeps the input in L2 and the branch
-predictor trained, so the arithmetic is what gets measured. The complement is a
-streaming run: **8,388,608 distinct values, mixed 50/50** — half uniform below
-`10^6`, half full-range, not full-range uniform as draft 7's numbers could be
-read to imply. One pass per trial, 25 trials, dependent chain.
-
-The output buffer is 24 bytes per value, pre-faulted: 201,326,592 bytes. The
-values actually write 7.81 bytes each on `u32` and 12.64 on `u64`, so the
-footprint is 33.5 MB of input plus 65.6 MB of output on `u32` (99 MB) and 67.1
-plus 106.0 MB on `u64` (173 MB). Both are past the 27.5 MB L3.
-
-**Table 4.10 — cycles per conversion, distinct inputs, one pass per trial.**
-
-| Distribution | puff2 | puff4 | jeaiii | mod100 | mod1e4 |
-|:---|---:|---:|---:|---:|---:|
-| u32 mixed 50/50 | 33.92 | **26.95** | 30.40 | 45.04 | 36.97 |
-| u64 mixed 50/50 | 46.15 | **37.96** | 42.64 | 70.86 | 53.25 |
-
-Puff4 wins both rows, by 1.26x over Puff2 and 1.13x over jeaiii on `u32`, and
-1.22x and 1.12x on `u64`. The margin is slightly smaller than the warm one
-(1.30x and 1.23x in Table 4.2) because the memory system adds a roughly constant
-cost to every printer; it does not reorder them.
-
-The L1d miss rates are the warm ones (0.81 and 1.22), because the input stream is
-prefetched and each line is touched once before it is evicted: one-touch data
-does not displace the table's hot lines. This table is a bandwidth check, not a
-latency one.
-
-### 4.11 Code size
-
-**Table 4.11 — `.text` bytes and instruction counts, `-O3 -DNDEBUG`, one function per instantiation, sizes from `nm -S`.**
-
-| Instantiation | bytes | `imul` | `shr` | `lea` |
-|:---|---:|---:|---:|---:|
-| Puff2, 32-bit | 906 | 26 | 20 | 29 |
-| **Puff4, 32-bit** | **497** | 10 | 5 | 22 |
-| Puff2, 64-bit | 2015 | 60 | 48 | 58 |
-| **Puff4, 64-bit** | **1197** | 22 | 12 | 54 |
-| jeaiii, 32-bit | 987 | 8 | 32 | 58 |
-| jeaiii, 64-bit | 2870 | 22 | 81 | 158 |
-| Puff2 core | 122 | 6 | 4 | 1 |
-| Puff4 core | 48 | 2 | 1 | 2 |
-
-Puff4 is 1.82x smaller than Puff2 at 32 bits and 1.68x smaller at 64, even though
-it carries 40 KB more read-only data. The branch tree is what costs text, and the
-quad table replaces three levels of it with one division and two loads. jeaiii is
-2.40x Puff4's 64-bit instantiation and 1.99x its 32-bit one; its 158 `lea`
-instructions are the shift-and-add cascade that replaces the divisions. For a
-printer called from many sites, or in a loop whose instruction footprint matters,
-that is a second advantage the cycle counts do not show.
-
----
-
-## 5. Ryu: The Floating-Point Algorithm
-
-Ryu works in two stages.
-
-1. **Convert.** From the IEEE-754 sign, mantissa, and exponent, `d2d`/`f2d`
-   compute a decimal pair `(mantissa, exponent)` whose value is the shortest
-   decimal that round-trips to the original bits. This is the expensive part.
-   It uses the interval of values that round to the same float, scales it by a
-   cached power of five, and removes digits while the interval still contains a
-   single decimal. It never allocates and never uses bignums.
-2. **Print.** `to_chars` (called `RyuFToChars`/`RyuDToChars` in the port) writes
-   the mantissa's decimal digits, inserts the decimal point after the first
-   digit, and appends the exponent in scientific notation.
-
-Puff only touches stage 2. Everything that makes Ryu correct — the interval
-arithmetic, the cached powers, the tie-breaking — is untouched.
-
----
-
-## 6. Optimizing Ryu with Puff
-
-### 6.1 What changed
-
-Ryu prints from a 200-byte `char` table, indexing it with `(pair << 1)` and
-copying two bytes per pair. Puff replaces that with the 100-word `uint16_t`
-table, so the index is the pair value itself and each pair is one store. The
-four-digit chunking stays; only the table and the addressing change.
-
-```cpp
-    while (output >= 10000) {
-        const uint32_t c = output % 10000;
-        output /= 10000;
-        puff_store2(result + index + olength - i - 1, PUFF_DIGIT_PAIRS[c % 100]);
-        puff_store2(result + index + olength - i - 3, PUFF_DIGIT_PAIRS[c / 100]);
-        i += 4;
-    }
-```
-
-The same substitution is applied to the eight-digit high path, the two-digit
-tail, the two-digit leading pair that straddles the decimal point, and the
-exponent. The patched `to_chars` in `f2s.c` and `d2s.c` reads:
-
-```cpp
-  uint32_t i = 0;
-  while (output >= 10000) {
-    const uint32_t c = output % 10000;
-    output /= 10000;
-    puff_store2(result + index + olength - i - 1, PUFF_DIGIT_PAIRS[c % 100]);
-    puff_store2(result + index + olength - i - 3, PUFF_DIGIT_PAIRS[c / 100]);
-    i += 4;
-  }
-  if (output >= 100) {
-    const uint32_t c = output % 100;
-    output /= 100;
-    puff_store2(result + index + olength - i - 1, PUFF_DIGIT_PAIRS[c]);
-    i += 2;
-  }
-  if (output >= 10) {
-    const uint16_t c = PUFF_DIGIT_PAIRS[output];
-    // The decimal dot goes between these two digits. PUFF_DIGIT_PAIRS stores
-    // tens in the low byte on little-endian, so these two single-byte stores
-    // are little-endian-only; a big-endian build must swap them. The
-    // puff_store2 calls above need no such care: PUFF_PAIR is byte-swapped at
-    // compile time, so the whole word is already in memory order.
-    result[index] = (char) c;
-    result[index + olength - i] = (char) (c >> 8);
-  } else {
-    result[index] = (char) ('0' + output);
-  }
-```
-
-The files changed are `~/3P/ryu/ryu/puff_digits.h` (new table) and the
-`to_chars` functions in `~/3P/ryu/ryu/f2s.c` and `~/3P/ryu/ryu/d2s.c`. The
-ASCIICrabs port in `Ryu.hxx` emits the two bytes of a pair separately; applying
-the same 16-bit store there should help more, but that port is not benchmarked
-in this paper.
-
-### 6.2 Why not eight digits at a time
-
-It is tempting to reuse Puff's eight-digit grouping inside Ryu. It does not help,
-and the reason is a counting error in the previous draft.
-
-Ryu uses four-digit chunks with a **two-digit** table. Each chunk performs two
-constant-division sequences: `output / 10000`, and `c / 100` to split the four
-digits into pairs. Eight digits therefore cost **four** multiply-shifts, not
-two. A four-digit table is what would make it two, and Ryu does not use one. The
-previous draft's phrase "two multiply-shifts per eight digits" described the
-four-digit table Ryu does not have.
-
-Puff's own `Print8Decimals` with the two-digit table is in the same position:
-three divisions per eight digits. The four-digit variant is the one that gets to
-one. So the honest statement is narrower than the earlier drafts': the pair
-table is the part of Puff that Ryu can use directly, replacing a byte table and
-its shift-index arithmetic with native-order words and a single store. The
-eight-digit grouping is only available to a printer that also pays for the
-four-digit table.
-
-### 6.3 Measurements
-
-The previous draft's conversion table was produced by a loop that read only
-`buf[0]` and had no output pin, so parts of the printing stage could be
-optimized out; its "6% printer / 2–3% total" claim is not reproduced here.
-
-The measurement below times the whole `d2s`/`f2s` call, pins every result with
-`asm volatile("" : : "r"(n) : "memory")`, hashes all output bytes, and counts
-**cycles** with `perf_event_open` as well as wall time. Each binary ran three
-times in an ABABAB interleave on core 11, 25 trials of 128 passes over 4,096
-random bit patterns each; the table reports the median of the three medians.
-The control is `std::to_chars`, which the patch does not touch, so its movement
-between the two binaries is the drift floor against which the Ryu change is
-judged.
-
-Cycles are the primary column. This core's clock moves by up to 3% between runs,
-which is larger than the effect being resolved on `f2s`, and a cycle count does
-not move with it.
-
-**Table 6.1 — cycles per conversion, 4,096 random bit patterns, 128 passes,
-median of three interleaved runs.**
-
-| Printer | f32 cycles | f64 cycles | f32 ns | f64 ns |
-|:---|---:|---:|---:|---:|
-| Ryu upstream (200-byte `char` table) | 125.96 | 155.58 | 33.84 | 41.68 |
-| Ryu with Puff pairs (16-bit words) | 125.62 | **150.82** | 33.06 | **40.66** |
-| `std::to_chars` (control) | 185.36 | 200.65 | 48.67 | 53.94 |
-| change, pairs vs upstream | −0.3% | **−3.1%** | −2.3% | −2.4% |
-| control drift, same runs | −0.1% | 0.0% | +1.4% | +1.7% |
-
-The pair table is worth **3.1% on `d2s`**: 4.8 cycles off a 155.58-cycle call,
-where the three interleaved runs of each binary spread by 0.61 and 0.14 cycles.
-On `f2s` it is worth **0.3%** — 0.35 cycles against a run-to-run spread of
-0.81 and 0.69 — so no improvement is claimed there.
-
-The `ns` column is the cautionary tale. It shows 2.3–2.4% on `f2s` for the pair
-table, but the control moved 1.4% and 1.7% in the same runs, and the cycle
-counts put the real effect at 0.3%. That gap is clock drift, and it is exactly
-what the previous draft reported as a result: draft 7 measured `f2s` at −3.4%
-and had to fall back on a drift argument to defend it. With cycles counted, the
-`f2s` effect simply is not there.
-
-The output is byte-identical before and after: FNV-1a `705cfe7cd4d15124` for
-`d2s` and `935b5ba9a0e6ab04` for `f2s`, in all six runs. The patch changes the
-store width, not the digits.
-
-The earlier drafts' 6% and 2–3% figures came from an unpinned loop and are
-superseded, not adjusted.
-
-The earlier draft also inherited a misleading description of the workload. Uniformly
-random IEEE-754 bit patterns are not short real-world decimals:
-
-- in `f64`, the 52-bit significand needs 15–17 significant digits, and
-  essentially every value needs the full 17; the exponent is uniform over 2046
-  values, and 1 in 2048 patterns (0.049%) is NaN or infinity. The 4,096-value
-  sample contained 1 such pattern (0.024%) and 1 subnormal or zero (0.02%).
-- in `f32`, 1 in 256 patterns (0.39%) is NaN or infinity; the sample contained
-  20 (0.488%).
-
-So the conversion benchmark is a worst case for the digit printer: maximum
-mantissa length and a non-trivial fraction of non-finite inputs. It does not
-measure a typical `2.5`.
-
----
-
-## 7. Correctness
-
-**Integers.** The differential suite converts 3,600,000 values — 0 through 2000,
-every power of two ±1 from `2^0` to `2^64`, every power of ten ±1 from `10^0` to
-`10^19`, then uniform random fill to the 3.6-million count — through all four
-widths and both table variants, and compares against `snprintf`: **28.8 million
-checked conversions, 0 mismatches**.
-
-**Bounds.** 2,300 edge values are converted into heap buffers of capacity 0
-through 24 under `-fsanitize=address,undefined`, for both variants and all four
-widths: **460,000 cases, 0 failures**. For a capacity at or below the reference
-length the call must return `nullptr` and leave every canary byte untouched; for
-a larger capacity it must match `snprintf` exactly and write the NUL. Null and
-inverted pointers return `nullptr`.
-
-**Agreement.** In the benchmark, every output byte of every printer is hashed
-after each case, and each row's hash is compared with Puff2's before the row is
-timed. Puff2, Puff4, jeaiii, mod-100, mod-1e4 and `std::to_chars` agree on all
-310 cells of the 64 multi-printer cases, in both the unchecked and checked
-tiers, and on the 108 pressure cells.
-
-**Ryu.** The FNV-1a hash of every output is identical before and after the
-patch: `d2s` `705cfe7cd4d15124`, `f2s` `935b5ba9a0e6ab04`, both with and without
-the output pin. The optimization changes speed and nothing else.
-
-**Disassembly.** No printer's fast path contains a `div` or `idiv`: constant
-division is a reciprocal multiply and a shift throughout. The checked entry
-carries no stack canary either. Compiled at this paper's flags
-(`-O3 -DNDEBUG -DNOINLINE -fstack-protector-strong`), the `uint32`/Puff2 entry is
-250 instructions and the `uint32`/Puff4 entry 142; neither contains a `%fs:0x28`
-load, and neither has a relocation against `__stack_chk_fail`. The object
-contains exactly four `__stack_chk_fail` relocations, and all four are inside
-`TPrintUnsignedTightFallback` instantiations, which is where the canary lives
-now. Every `div` in the object is in that fallback too: 13 in the
-`uint32`/Puff2 one and 5 in the `uint32`/Puff4 one, because GCC compiles a
-`[[gnu::cold]]` function for size and uses hardware division there while the hot
-path uses reciprocal multiplies. That difference is itself the proof that the
-fallback is off the measured path — it runs only when the caller's buffer is
-too small for the value.
-
-The eight-digit core contains four 16-bit stores and zero 16-bit arithmetic; the
-`uint32` printer contains 27 16-bit stores across all paths and zero 16-bit
-arithmetic.
-
-**The framework copy.** The ASCIICrabs header (`ASCIICrabs/Puff.hpp`) still has
-the old control flow: the eight- and sixteen-digit writers are called at lines
-355–421, and the `nil_ref >= stop` tests live at the labelled entry points above
-them, so an undersized buffer is written before it is rejected; the exact
-eight-digit return at line 355 has no test at all. This paper's reference
-implementation is the one that was fuzzed under ASan. Porting the same writers
-into the framework copy is a separate change that requires the CrabsTK seam
-build to verify, and was not attempted here.
-
-**Width-delegation pitfall.** A common refactor splits the integer length search
-into 16-, 32-, and 64-bit versions and delegates upward. If the 32-bit version
-hands values below `2^16` to the 16-bit version, it must still handle the top of
-that decimal bucket: `2^16 = 65536` is five digits, so `[65536, 99999]` needs an
-explicit five-digit case. The same holds at `2^32 = 4294967296`, which is ten
-digits, so `[2^32, 10^10)` needs an explicit ten-digit case. Omitting either is
-an off-by-one that full-width differential testing catches at once.
-
----
-
-## 8. Lessons
-
-1. **A byte store is not a 16-bit store.** Packing pairs big-endian turned one
-   `movw` into two byte stores and cost the full-range rows 1.5x. The table
-   layout and the store instruction are one design decision, not two.
-2. **Put the bounds check at the door.** Per-path checks after the writes are
-   both slower and wrong. One capacity test, one unchecked fast path, one stack
-   fallback.
-3. **Never narrow a hot intermediate.** A 16-bit division in a 32-bit block is a
-   partial-register merge, not a register saving.
-4. **The dependency chain sets the core.** Puff2's six multiplies in two levels
-   beat mod-100's eight in four; Puff4's two in one level beat both. Counting
-   instructions without counting depth predicts nothing.
-5. **A 40 KB table is affordable when it is read once per conversion.** It costs
-   +0.58 L1d misses per conversion at rest and +1.15 under the heaviest eviction
-   pressure, and no cliff: 23.37 → 23.70 cycles for 256 extra lines swept per 64
-   conversions. The earlier claim that the small table overtakes it under
-   pressure did not survive measurement.
-6. **A benchmark measures branch prediction as much as arithmetic.** The
-   per-digit rows and the by-length row for the same printer differ by nearly
-   3x, and the difference is the tree, not the digits.
-7. **Code placement is a first-order effect at this scale.** The one-digit row
-   reverses when the call boundary is removed; no table conclusion can be drawn
-   from it.
-8. **One invocation, one table.** Two harnesses produced two sets of numbers
-   that disagreed by 15% and two drafts that contradicted each other. Medians,
-   IQRs, a control, and an output hash make the claims checkable.
-9. **A warm batch is an upper bound, and must be labeled as one.** The same
-   printers measured 1.30x and 1.23x apart warm, and 1.26x and 1.22x apart when
-   the input streamed from memory. Both are true; only the second is a claim
-   about a workload.
-10. **A bigger table can mean smaller code.** Puff4 carries 40 KB more data and
-    1.82x and 1.68x less text than Puff2 (41–45%), because a table replaces a
-    branch tree.
-11. **Cold code is not free, it is just not counted.** Moving the tight-buffer
-    path behind `[[gnu::noinline, gnu::cold]]` removed the canary and the frame
-    setup from the checked entry, but the compiler then chose hardware division
-    for the fallback, which the hot path never uses. Optimizing for size and
-    optimizing for latency are different jobs, and the attribute lets the
-    compiler do both in one file.
-
----
-
-## 9. Conclusion
-
-Puff is a fast integer printer because it knows the digit count before it starts
-and because it writes digits straight from a table. With the four-digit table it
-converts uniformly random 32-bit values in 13.26 cycles and 64-bit values in
-30.97 cycles — 26.95 and 37.96 with distinct, memory-resident input — which is
-1.25x the two-digit table at both widths, 1.68x and 1.31x jeaiii, and 3.09x and
-2.82x the modulo-100 loop. It is not the fastest on every distribution: jeaiii
-wins the narrow, predictable buckets, and a plain four-digit-LUT printer wins
-eleven of the 66 distribution rows, mostly one-to-eight-digit values where
-Puff4's dispatch costs more than the extra table buys. Puff4 wins 46 of the 66
-and three are ties.
-
-The multiply accounting, stated precisely this time:
-
-| Printer | Multiplies per 8 digits | Chain depth |
-|:---|---:|---:|
-| Puff4 core | 2 (one reciprocal, one back-multiply) | 1 |
-| Puff2 core | 6 (three per level, two levels) | 2 |
-| mod-1e4, isolated 8-digit block | 2 (one `/ 10000`: reciprocal + back-multiply) | 1 |
-| mod-1e4, general `% 10000` loop | 4 (two `/ 10000` steps) | 2 |
-| mod-100 | 8 (four `/ 100`) | 4 |
-| jeaiii | 1 scaling multiply, then a shift/LEA cascade per pair | length-dependent |
-
-The two `mod-1e4` rows are why Section 4.9 exists: an isolated eight-digit block
-and a general modulo-10000 loop perform the same division but do not have the
-same chain, and a table that conflates them misstates the depth by a factor of
-two.
-
-The earlier claim that Puff's core "needs fewer multiplies and a shorter
-dependency chain than either competitor" holds against mod-100 and the general
-modulo loops, but not against an isolated `mod-1e4` block, which Table 4.9
-measures at the same two multiplies and the same depth, and not against jeaiii,
-which uses one multiply to reach fixed point. jeaiii does use a table: a 200-byte
-table of digit pairs, '00' through '99', the same table Puff's two-digit
-configuration uses. What its `* 100` shift-and-add cascade replaces is the
-*division*, not the table: it never divides and never loops, and pays for that
-in code size. What Puff4 has over jeaiii is not a lower multiply count; it is a
-shorter, more predictable dispatch and a chain that does not depend on the
-digit count. That is why it wins full-range and mixed traffic and loses the
-four-to-eight-digit buckets.
-
-The disassembly backs the table. jeaiii's `to_text_from_integer` contains 22
-`imul`, 158 `lea`, and 81 `shr` in 2,870 bytes; that cascade is what replaces the
-divisions, at 2.4x the code of Puff4's 64-bit instantiation. Puff4's 32-bit
-instantiation is 497 bytes, and its eight-digit core is two `imul` and one `shr`
-(Section 4.11). The two printers
-reach the same digit stream by opposite trades: Puff buys table and spends one
-multiply; jeaiii buys arithmetic and spends code.
-
-For floating-point numbers, Ryu is the right algorithm and Puff is the right
-table. Replacing Ryu's byte table with native-order 16-bit pairs is worth 3.1% on
-`d2s` and is not resolvable on `f2s` on this host. The eight-digit
-grouping that helps Puff's integer printer does not help Ryu, because Ryu groups
-in fours and would have to buy a 40 KB table to group in eights.
-
-Where this matters is anywhere large numbers of values become text — JSON and
-XML, loggers, compilers, databases, protocol encoders, and battery-powered
-devices — because those workloads spend a surprising fraction of their time
-converting numbers to characters.
-
----
-
-## Bibliography
-
-1. U. Adams. *Ryu: Fast Float-to-String Conversion.* PLDI 2018.
-   <https://github.com/ulfjack/ryu>
-2. F. Loitsch. *Printing Floating-Point Numbers Quickly and Accurately with
-   Integers.* 2011.
-   <https://www.cs.tufts.edu/~nr/cs257/archive/florian-loitsch/printf.pdf>
-3. M. Yip. *dtoa-benchmark.* <https://github.com/miloyip/dtoa-benchmark>
-4. J. E. Anhalt III. *jeaiii/itoa: Fast integer to ASCII.*
-   <https://github.com/jeaiii/itoa>
-5. A. Fog. *Instruction Tables: Lists of Instruction Latencies, Throughputs and
-   Micro-operation Counts.* <https://www.agner.org/optimize/instruction_tables.pdf>
-6. T. Granlund and P. L. Montgomery. *Division by Invariant Integers Using
-   Multiplication.* PLDI 1994. <https://gmplib.org/~tege/divcnst-pldi94.pdf>
-
-## License
-
-Copyright AStarship.
-
+compiles to six `imul` and four `shr` in two levels: one division by `10^4`,
+then two independent divisions by `100`. Puff4 compiles to two `imul` and one
+`shr` in one level. mod-100 is four serial divisions, eight `imul` in 54
+instructions.
