@@ -1,6 +1,6 @@
 # ASCII Crabs Wiki
 
-* [Fastest Method to Print Integers and Floating-point Numbers](https://github.com/AStarStarship/ASCIICrabs/wiki/Fastest-Method-to-Print-Integers-and-Floating-point-Numbers)
+* [The Fastest Method to Print Integers Is Puff4](https://github.com/AStarStarship/ASCIICrabs/wiki/The-Fastest-Method-to-Print-Integers-is-Puff4)
 * [Fastest Method to Align Pointers](https://github.com/AStarStarship/ASCIICrabs/wiki/Fastest-Method-to-Align-Pointers)
 
 ## License
